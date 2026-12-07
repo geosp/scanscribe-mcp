@@ -82,6 +82,8 @@ Two named volumes keep data across container restarts and rebuilds:
 
 ## Tools
 
+By default the server advertises its tools through discovery: a new client sees only `search_tools`, `call_tool` and `get_instructions`, and reaches the six tools below by searching first (`get_instructions` carries the workflow guidance; over HTTP the initialize-time text also keeps the token rule). Set `MCP_TOOL_DISCOVERY=eager` (`--tool-discovery eager`) to advertise the full list as before. `MCP_TOOL_SEARCH_MAX_RESULTS` (default 5) caps one `search_tools` result set.
+
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `start_ocr_job` | exactly one of `input_path` (stdio), `upload_id` or `document` (HTTP); optional `lang`, `dpi`, `columns` | Checks the input and options and queues a job. Returns its `job_id` at once. From an `upload_id` the job takes the link's files and the link closes; starting again on the same `upload_id` reads the same files. A `document` is the id of an uploaded PDF or zip. |
@@ -100,7 +102,7 @@ Two named volumes keep data across container restarts and rebuilds:
 
 ## Configuration
 
-Environment variables, also read from a `.env` file (see `.env.example`). The kit's `MCP_TRANSPORT` (`stdio` by default), `MCP_HOST`, `MCP_PORT` and `MCP_AUTH_ENABLED` choose the transport. Variables marked HTTP have no effect over stdio, which writes nothing to disk but `output_path`.
+Environment variables, also read from a `.env` file (see `.env.example`). The kit's `MCP_TRANSPORT` (`stdio` by default), `MCP_HOST`, `MCP_PORT` and `MCP_AUTH_ENABLED` choose the transport; `MCP_TOOL_DISCOVERY` (`dynamic` by default, `eager` lists every tool) and `MCP_TOOL_SEARCH_MAX_RESULTS` (`5`) control how tools are advertised. Variables marked HTTP have no effect over stdio, which writes nothing to disk but `output_path`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

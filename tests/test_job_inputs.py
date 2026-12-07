@@ -38,9 +38,14 @@ async def start_error(s: HttpServer, **arguments: Any) -> str:
 
 async def test_http_instructions_describe_uploads(tmp_path: Path) -> None:
     async with http_server(tmp_path) as s:
-        instructions = s.mcp.instructions
-        assert instructions is not None
-        assert "create_upload_link" in instructions and "input_path" not in instructions
+        # Dynamic discovery: initialize carries the bootstrap text (with the token rule); the
+        # detailed instructions stay behind the always-visible get_instructions tool.
+        bootstrap = s.mcp.instructions
+        assert bootstrap is not None
+        assert "get_instructions" in bootstrap
+        assert "Never ask the user for the server's token" in bootstrap
+        detailed = (await s.mcp.call_tool("get_instructions", {})).structured_content["result"]
+        assert "create_upload_link" in detailed and "input_path" not in detailed  # fmt: skip
 
 
 async def test_jobs_from_an_upload_id_and_from_documents(tmp_path: Path) -> None:
