@@ -24,6 +24,7 @@ services:
       # Passed through only when set in .env or the shell; otherwise the server's defaults apply.
       # Other SCANSCRIBE_MCP_* settings don't reach the container: add them here. The storage
       # paths and the port are fixed in the image, on the volumes.
+      # MCP_TOOL_DISCOVERY: eager   # advertise the full tool list instead of search (0.2 behavior)
       SCANSCRIBE_MCP_DEFAULT_LANG:
       SCANSCRIBE_MCP_MAX_PAGES:
       SCANSCRIBE_MCP_PAGE_TIMEOUT_S:
