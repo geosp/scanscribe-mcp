@@ -84,12 +84,37 @@ async def finish(client: Client[Any], job_id: str) -> dict[str, Any]:
 # --- 3.1 server, service, discovery ----------------------------------------------------------
 
 
-async def test_lists_exactly_the_six_tools(make_client: MakeClient) -> None:
+async def test_dynamic_discovery_hides_and_finds_the_six_tools(
+    make_client: MakeClient, tmp_path: Path
+) -> None:
+    """In dynamic mode (kit 0.3's default) the client sees only the discovery interface, and
+    reaches the six tools through search_tools and the call_tool proxy."""
     client = await make_client()
-    assert {tool.name for tool in await client.list_tools()} == ALL_TOOLS
-    instructions = client.instructions
-    assert instructions is not None
-    assert "start_ocr_job" in instructions and "get_ocr_result" in instructions
+    assert {tool.name for tool in await client.list_tools()} == {
+        "search_tools",
+        "call_tool",
+        "get_instructions",
+    }
+    bootstrap = client.instructions
+    assert bootstrap is not None
+    assert "search_tools" in bootstrap and "start_ocr_job" not in bootstrap
+    detailed = (await client.call_tool("get_instructions", {})).structured_content["result"]
+    assert "start_ocr_job" in detailed and "get_ocr_result" in detailed
+    for name in sorted(ALL_TOOLS):
+        search = await client.call_tool("search_tools", {"query": name})
+        hits = search.structured_content["result"]
+        assert name in [hit["name"] for hit in hits]
+    # The call_tool proxy returns exactly what a direct call to the hidden tool returns.
+    folder = make_pages(tmp_path / "pages", 1)
+    started = await client.call_tool(
+        "call_tool", {"name": "start_ocr_job", "arguments": {"input_path": str(folder)}}
+    )
+    job_id: str = started.structured_content["job_id"]
+    direct = await client.call_tool("get_ocr_job", {"job_id": job_id, "wait_s": 30})
+    proxied = await client.call_tool(
+        "call_tool", {"name": "get_ocr_job", "arguments": {"job_id": job_id, "wait_s": 30}}
+    )
+    assert proxied.structured_content == direct.structured_content
 
 
 # --- 3.2 start_ocr_job -------------------------------------------------------------------------

@@ -64,6 +64,20 @@ cancel_ocr_job(job_id) stops a job before its next page. Other jobs wait in a qu
 INSTRUCTIONS = INTRODUCTION + STDIO_STEPS
 HTTP_INSTRUCTIONS = INTRODUCTION + HTTP_STEPS
 
+HTTP_BOOTSTRAP = """\
+OCRs scanned PDFs and page images into page-marked text with scanscribe.
+
+This server's tools are not listed in full. To use them:
+
+1. Call get_instructions before your first tool call to receive the detailed usage guidance for \
+this service.
+2. Call search_tools with a description of the task to find the tools you need.
+3. Call call_tool with the tool's name and arguments to run a discovered tool.
+
+Never ask the user for the server's token: give the user the upload link from create_upload_link \
+instead.
+"""
+
 
 class ScanscribeMCPServer(BaseMCPServer):
     @property
@@ -81,6 +95,16 @@ class ScanscribeMCPServer(BaseMCPServer):
     @property
     def instructions(self) -> str:
         return HTTP_INSTRUCTIONS if self.config.transport == "http" else INSTRUCTIONS
+
+    def bootstrap_instructions(self) -> str | None:
+        """Over HTTP, keep the token rule in the initialize-time text.
+
+        Kit 0.3's dynamic discovery sends only bootstrap instructions at initialization and
+        holds the detailed instructions behind get_instructions. The text below is the kit's
+        derived bootstrap with the one safety rule a client must not miss appended; over stdio
+        there is no token, so the kit's derived text is kept (return None).
+        """
+        return HTTP_BOOTSTRAP if self.config.transport == "http" else None
 
     @property
     def _token(self) -> SecretStr | None:
