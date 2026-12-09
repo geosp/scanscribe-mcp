@@ -197,8 +197,8 @@ jobs:
           # Exempt by name, not by licence (owner's decision, docs/decision-log.md 2026-11-21).
           # pypdfium2 is in the base install: it bundles data files under CC-BY-4.0. The rest
           # come only with the `gpu`/`cpu` extras (PaddlePaddle, PaddleOCR and NVIDIA's CUDA
-          # wheels): proprietary, unknown or mixed (GPL/LGPL) licences. Review this list when
-          # the extras change.
+          # wheels) or the `docling` extra (PyTorch, regex and NVIDIA's CUDA 13 wheels):
+          # proprietary, unknown or mixed licences. Review this list when the extras change.
           allow-dependencies-licenses: >-
             pkg:pypi/pypdfium2,
             pkg:pypi/aiohappyeyeballs, pkg:pypi/aistudio-sdk, pkg:pypi/crc32c,
@@ -208,7 +208,13 @@ jobs:
             pkg:pypi/nvidia-cudnn-cu12, pkg:pypi/nvidia-cufft-cu12, pkg:pypi/nvidia-cufile-cu12,
             pkg:pypi/nvidia-curand-cu12, pkg:pypi/nvidia-cusolver-cu12,
             pkg:pypi/nvidia-cusparse-cu12, pkg:pypi/nvidia-cusparselt-cu12,
-            pkg:pypi/nvidia-nccl-cu12, pkg:pypi/nvidia-nvtx-cu12
+            pkg:pypi/nvidia-nccl-cu12, pkg:pypi/nvidia-nvtx-cu12,
+            pkg:pypi/torch, pkg:pypi/regex, pkg:pypi/cuda-toolkit,
+            pkg:pypi/nvidia-cublas, pkg:pypi/nvidia-cuda-cccl, pkg:pypi/nvidia-cuda-cupti,
+            pkg:pypi/nvidia-cuda-nvrtc, pkg:pypi/nvidia-cuda-runtime, pkg:pypi/nvidia-cudnn-cu13,
+            pkg:pypi/nvidia-cufft, pkg:pypi/nvidia-cufile, pkg:pypi/nvidia-cusolver,
+            pkg:pypi/nvidia-cusparse, pkg:pypi/nvidia-cusparselt-cu13, pkg:pypi/nvidia-nccl-cu13,
+            pkg:pypi/nvidia-nvjitlink, pkg:pypi/nvidia-nvshmem-cu13, pkg:pypi/nvidia-nvtx
 
 
   # Every job must succeed; a skipped job fails the gate. The only exception is a
