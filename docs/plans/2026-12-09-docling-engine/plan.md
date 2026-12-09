@@ -3,7 +3,7 @@ title: Upgrade scanscribe to v0.3.0 and offer the Docling engine
 status: draft
 created: 2026-12-09
 updated: 2026-12-09
-design_review: { status: none, rounds: 0, last: null }
+design_review: { status: changes-requested, rounds: 1, last: 2026-12-09 }
 approved: null
 adr_review: null
 ---
