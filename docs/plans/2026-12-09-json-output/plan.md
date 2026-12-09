@@ -3,7 +3,7 @@ title: JSON output with its schema for Docling jobs
 status: draft
 created: 2026-12-09
 updated: 2026-12-09
-design_review: { status: changes-requested, rounds: 1, last: 2026-12-09 }
+design_review: { status: passed, rounds: 1, last: 2026-12-09 }
 approved: null
 adr_review: null
 ---
@@ -103,7 +103,8 @@ A page range must be one wrapped document holding only the pages asked for.
 ### R6 · A reply cut to fit is one document
 
 A JSON reply over the inline limit must be cut after its last whole page that fits, and still be one valid document.
-- **Given** a whole result over the limit, **when** `get_ocr_result` runs with no range, **then** the reply is a valid document of pages 1 to k and `next_first_page` is k+1.
+- **Given** a whole result over the limit, **when** `get_ocr_result` runs with no range, **then** the reply is a valid document of pages 1 to k, `next_first_page` is k+1, and its text says to continue with `first_page=k+1`.
+- **Given** a whole result whose page 1 alone is over the limit, **when** `get_ocr_result` runs with no range, **then** no document is returned inline, `next_first_page` is unset, and the text points to ranges, the URL or `output_path`, as for text.
 - **Given** a range whose first page alone is over the limit, **when** it is asked for, **then** no document is returned inline, as for text.
 
 ### R7 · The stored result is a JSON file
@@ -145,7 +146,7 @@ Text and Markdown results and every Paddle result must stay as they are.
 ### R14 · The docs describe the format
 
 README, the tool descriptions and the server instructions must describe `format=json` and where its schema lives.
-- **Given** a Docling server, **when** a client lists tools, **then** `start_ocr_job` and `get_ocr_result` mention `json` and the schema resource.
+- **Given** a Docling server, **when** a client finds `start_ocr_job` and `get_ocr_result` through `search_tools`, **then** their descriptions mention `json` and the schema resource.
 
 ## Decisions
 
@@ -170,8 +171,9 @@ Details: notes.md#d2
 
 The owner's choice: unlike text, a whole JSON result over the inline limit is still returned
 inline, cut after the last page that fits, with `next_first_page`. Ranges cut the same way.
-Over HTTP every reply also has the download URL. The limit counts the wrapped document's
-characters. Rejected: download link only (a second call before any structure); text's rule of
+On a cut whole reply `chars` stays the whole result's length and `first_page`/`last_page` name
+the pages returned. Over HTTP every reply keeps the download URL it has today. The limit counts
+the wrapped document's characters. Rejected: download link only (a second call before any structure); text's rule of
 returning nothing when the whole is too long.
 
 ### D4 · The server carries its own strict schema
@@ -200,8 +202,9 @@ twice; clients that read only structured content already get `text`).
 
 - Over stdio there is no document store, so "always the download URL" (D3) means over HTTP;
   stdio offers `output_path`.
-- Python's `json` writes the same floats when it reads and rewrites scanscribe's output, so the
-  byte equality in R3 holds (checked by the R3 test).
+- Python's `json` writes the same floats, rows and nulls when it reads and rewrites scanscribe's
+  output, so the byte equality in R3 holds. The fake engine has no boxes or rows, so a test also
+  runs the serializer over R12's every-kind result and compares it with `export_document`.
 - `uv_build` packages the schema file inside `src/scanscribe_mcp/`; task 2.1 checks the wheel.
 - fastmcp's `@mcp.resource` serves a static resource with a MIME type; checked against the
   installed source in task 2.1.
@@ -245,6 +248,6 @@ their retention ends.
 
 | Phase | Title | Status | Tasks |
 | --- | --- | --- | --- |
-| 01 | JSON results and their schema | draft | 0/10 |
+| 01 | JSON results and their schema | draft | 0/11 |
 
 ## Decision log
