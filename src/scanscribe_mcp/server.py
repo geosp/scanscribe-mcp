@@ -132,6 +132,9 @@ class ScanscribeMCPServer(BaseMCPServer):
         )
 
     def validate_configuration(self) -> None:
+        service = self.service
+        assert isinstance(service, ScanscribeMCPService)
+        service.check_engine_installed()
         token = self._token
         if (
             self.config.transport == "http"

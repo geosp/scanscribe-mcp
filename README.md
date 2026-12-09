@@ -106,6 +106,7 @@ Environment variables, also read from a `.env` file (see `.env.example`). The ki
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `SCANSCRIBE_MCP_ENGINE` | `paddle` | OCR engine of every job: `paddle`, or `docling` (needs the `docling` extra and an NVIDIA GPU on Linux; see [Docling](#docling)) |
 | `SCANSCRIBE_MCP_LANGS` | `en` | OCR languages a job may ask for, comma-separated |
 | `SCANSCRIBE_MCP_DEFAULT_LANG` | first of `LANGS` | Language of a job that names none |
 | `SCANSCRIBE_MCP_DEFAULT_DPI` | `200` | Resolution of PDF pages when a job names none |

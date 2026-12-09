@@ -43,9 +43,14 @@ class Step(enum.StrEnum):
 
 @dataclass(frozen=True)
 class OcrOptions:
-    lang: str
+    """A job's options. A Docling job has no language (`lang` None) and one column (Docling plan
+    D5); `format` is `text` or `markdown` (D2)."""
+
+    lang: str | None
     dpi: int
     columns: int
+    engine: str = "paddle"
+    format: str = "text"
 
 
 @dataclass(frozen=True)
@@ -82,6 +87,11 @@ class Job:
     device: str | None = None
     error: str | None = None
     pages: list[list[str]] | None = None
+    """A Paddle job's lines per page."""
+    blocks: list[str] | None = None
+    """A Docling job's pages, each rendered with its page marker in the job's format (D2)."""
+    truncated_pages: tuple[int, ...] = ()
+    unreadable_pages: tuple[int, ...] = ()
     result_document: str | None = None
     started: float | None = None
     finished: float | None = None
@@ -215,6 +225,9 @@ class JobTable:
         *,
         error: str | None = None,
         pages: list[list[str]] | None = None,
+        blocks: list[str] | None = None,
+        truncated_pages: tuple[int, ...] = (),
+        unreadable_pages: tuple[int, ...] = (),
         result_document: str | None = None,
     ) -> bool:
         """Move a running job to a final state. Returns False if it had already left `running`."""
@@ -224,6 +237,9 @@ class JobTable:
                 return False
             job.error = error
             job.pages = pages
+            job.blocks = blocks
+            job.truncated_pages = truncated_pages
+            job.unreadable_pages = unreadable_pages
             job.result_document = result_document
             self._finish(job, state)
             return True

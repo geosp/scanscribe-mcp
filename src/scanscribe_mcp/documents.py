@@ -29,6 +29,7 @@ PART_FILE = ".upload.part"
 
 MIME_TYPES = {
     "txt": "text/plain; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
     "pdf": "application/pdf",
     "zip": "application/zip",
     "png": "image/png",

@@ -39,6 +39,10 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             int | None,
             Field(description="Text columns per page, read left to right; default 1"),
         ] = None,
+        format: Annotated[
+            str | None,
+            Field(description="Result format: text (default), or markdown on a Docling server"),
+        ] = None,
     ) -> ToolResult:
         """
         Start OCR of one input as a background job and return its job_id at once
@@ -57,14 +61,17 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                 lang=lang,
                 dpi=dpi,
                 columns=columns,
+                format=format,
             )
         fields = job_fields(job, ocr.clock())
         if job.input.page_count is not None:
             fields["page_images"] = job.input.page_count
-        lines = [
-            f"Job {job.id} is {job.state} (lang {job.options.lang}, dpi {job.options.dpi}, "
-            f"columns {job.options.columns}).",
-        ]
+        options = job.options
+        if options.engine == "docling":
+            described = f"Docling, dpi {options.dpi}, format {options.format}"
+        else:
+            described = f"lang {options.lang}, dpi {options.dpi}, columns {options.columns}"
+        lines = [f"Job {job.id} is {job.state} ({described})."]
         if job.input.files:
             fields["files"] = list(job.input.files)
             shown = ", ".join(job.input.files[:10])

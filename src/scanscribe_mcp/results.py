@@ -41,10 +41,13 @@ def job_fields(job: Job, now: float) -> dict[str, Any]:
         "job_id": job.id,
         "state": job.state.value,
         "input": job.input.kind,
-        "lang": job.options.lang,
-        "dpi": job.options.dpi,
-        "columns": job.options.columns,
     }
+    if job.options.engine == "docling":
+        # Docling takes no language and reads columns itself (Docling plan D5).
+        fields.update(engine="docling", format=job.options.format, dpi=job.options.dpi)
+    else:
+        fields.update(lang=job.options.lang, dpi=job.options.dpi, columns=job.options.columns)
+    fields.update(flagged_pages(job))
     if job.state is JobState.RUNNING and job.step is not None:
         fields["step"] = job.step.value
     if job.page is not None:
@@ -65,6 +68,30 @@ def job_fields(job: Job, now: float) -> dict[str, Any]:
     return fields
 
 
+def flagged_pages(job: Job) -> dict[str, list[int]]:
+    """A Docling job's pages cut off at the token cap or left unreadable (Docling plan D6)."""
+    if job.options.engine != "docling" or job.state is not JobState.SUCCEEDED:
+        return {}
+    return {
+        "truncated_pages": list(job.truncated_pages),
+        "unreadable_pages": list(job.unreadable_pages),
+    }
+
+
+def flagged_lines(fields: dict[str, Any]) -> list[str]:
+    """One line per kind of flagged page, for a reply's text."""
+    lines = []
+    if fields.get("truncated_pages"):
+        pages = ", ".join(map(str, fields["truncated_pages"]))
+        lines.append(
+            f"Pages cut off at the model's output limit (text may be incomplete): {pages}."
+        )
+    if fields.get("unreadable_pages"):
+        pages = ", ".join(map(str, fields["unreadable_pages"]))
+        lines.append(f"Pages the model's output couldn't be read for (left empty): {pages}.")
+    return lines
+
+
 def job_summary(fields: dict[str, Any]) -> str:
     """One line a person can read, from `job_fields`."""
     parts = [f"Job {fields['job_id']}: {fields['state']}"]
@@ -81,7 +108,7 @@ def job_summary(fields: dict[str, Any]) -> str:
     line = ", ".join(parts)
     if "error" in fields:
         line += f". Error: {fields['error']}"
-    return line
+    return "\n".join([line, *flagged_lines(fields)])
 
 
 def reply(lines: list[str], structured: dict[str, Any], *texts: str) -> ToolResult:
