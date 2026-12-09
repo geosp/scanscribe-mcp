@@ -28,16 +28,7 @@ from scanscribe_mcp.service import ScanscribeMCPService
 
 from .fakes import FakeClock, FakeDocumentEngineFactory, FakeEngineFactory, make_pages
 from .http_helpers import http_server
-from .service_helpers import running_service, stdio_client, wait_for, wait_until
-
-
-def docling(factory: FakeDocumentEngineFactory | None = None, **kwargs: Any) -> Any:
-    return running_service(
-        FakeEngineFactory(),
-        document_engine_factory=factory or FakeDocumentEngineFactory(),
-        engine="docling",
-        **kwargs,
-    )
+from .service_helpers import docling, running_service, stdio_client, wait_for, wait_until
 
 
 def exported(factory: FakeDocumentEngineFactory, format: str) -> str:

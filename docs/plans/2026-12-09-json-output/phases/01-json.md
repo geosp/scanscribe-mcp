@@ -27,10 +27,10 @@ are unchanged; a manual check on the GPU validates two real results against the 
 
 ### 2. Keeping and returning JSON
 
-- [ ] 2.1 Add `json` to the formats a Docling job accepts; Paddle's refusal covers it (R1, R2). Verify: tests for both servers in `tests/test_docling.py`.
-- [ ] 2.2 In the worker, export each page alone and keep its page object and the header on the job (D1). Verify: a fake-engine test that the whole result equals `export_document(result, "json")` (R3).
-- [ ] 2.3 Build whole results, ranges and cut replies as wrapped documents through one serializer (D2, D3). Verify: tests for R4, R5 and every R6 scenario, each reply parsed and validated against the schema; a test that the serializer over 1.2's every-kind result equals `export_document` (R3).
-- [ ] 2.4 Store JSON results as `ocr-<id>.json` with `application/json` in `MIME_TYPES`, and write them through `output_path` (R7, R8). Verify: an HTTP download test and a stdio `output_path` test.
+- [x] 2.1 Add `json` to the formats a Docling job accepts; Paddle's refusal covers it (R1, R2). Verify: tests for both servers in `tests/test_docling.py`.
+- [x] 2.2 In the worker, export each page alone and keep its page object and the header on the job (D1). Verify: a fake-engine test that the whole result equals `export_document(result, "json")` (R3).
+- [x] 2.3 Build whole results, ranges and cut replies as wrapped documents through one serializer (D2, D3). Verify: tests for R4, R5 and every R6 scenario, each reply parsed and validated against the schema; a test that the serializer over 1.2's every-kind result equals `export_document` (R3).
+- [x] 2.4 Store JSON results as `ocr-<id>.json` with `application/json` in `MIME_TYPES`, and write them through `output_path` (R7, R8). Verify: an HTTP download test and a stdio `output_path` test.
 - [ ] 2.5 In `get_ocr_result`, add `schema` and name it in the text on JSON jobs; on a cut whole result report pages 1 to k and the `first_page=k+1` line; keep the download URL on every reply (D3, D6, R6, R9, R11). Verify: tests over HTTP of whole, range, cut and page-1-too-long replies, checking their text and structured content.
 
 ### 3. Docs and checks

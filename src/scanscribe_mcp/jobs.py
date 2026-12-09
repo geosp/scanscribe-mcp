@@ -44,7 +44,7 @@ class Step(enum.StrEnum):
 @dataclass(frozen=True)
 class OcrOptions:
     """A job's options. A Docling job has no language (`lang` None) and one column (Docling plan
-    D5); `format` is `text` or `markdown` (D2)."""
+    D5); `format` is `text`, `markdown` or `json` (D2; JSON plan R1)."""
 
     lang: str | None
     dpi: int
@@ -89,7 +89,10 @@ class Job:
     pages: list[list[str]] | None = None
     """A Paddle job's lines per page."""
     blocks: list[str] | None = None
-    """A Docling job's pages, each rendered with its page marker in the job's format (D2)."""
+    """A Docling job's pages, each rendered with its page marker in the job's format (D2); in
+    JSON, each page's object as compact JSON (JSON plan D1)."""
+    json_header: dict[str, object] | None = None
+    """A JSON job's `schema_version`, `engine` and `model_revision`, as scanscribe wrote them."""
     truncated_pages: tuple[int, ...] = ()
     unreadable_pages: tuple[int, ...] = ()
     result_document: str | None = None
@@ -226,6 +229,7 @@ class JobTable:
         error: str | None = None,
         pages: list[list[str]] | None = None,
         blocks: list[str] | None = None,
+        json_header: dict[str, object] | None = None,
         truncated_pages: tuple[int, ...] = (),
         unreadable_pages: tuple[int, ...] = (),
         result_document: str | None = None,
@@ -238,6 +242,7 @@ class JobTable:
             job.error = error
             job.pages = pages
             job.blocks = blocks
+            job.json_header = json_header
             job.truncated_pages = truncated_pages
             job.unreadable_pages = unreadable_pages
             job.result_document = result_document

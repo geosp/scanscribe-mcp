@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import typing
+from pathlib import Path
 from typing import Any
 
 import jsonschema
@@ -16,10 +17,20 @@ from fastmcp import Client
 from mcp_types import TextResourceContents
 from scanscribe import BBox, Block, BlockKind, DocumentResult, PageResult
 
-from scanscribe_mcp.ocr_service import SCHEMA_URI
+from scanscribe_mcp.ocr_service import (
+    SCHEMA_FILE,
+    SCHEMA_URI,
+    OcrService,
+    json_document,
+    json_fit,
+    json_pages,
+)
 
-from .fakes import FakeDocumentEngineFactory
-from .service_helpers import stdio_client
+from .fakes import FakeDocumentEngineFactory, make_pages
+from .http_helpers import http_server
+from .service_helpers import docling, running_service, stdio_client, wait_for
+
+SCHEMA = json.loads(SCHEMA_FILE.read_text())
 
 
 async def served_schema(client: Client[Any]) -> dict[str, Any]:
@@ -102,3 +113,150 @@ async def test_the_schema_lists_exactly_scanscribes_block_kinds() -> None:
     assert schema["$defs"]["block"]["properties"]["kind"]["enum"] == list(
         typing.get_args(BlockKind)
     )
+
+
+# --- JSON jobs (tasks 2.1-2.4; D1-D3, R1-R8) -----------------------------------------------
+
+
+def json_job(service: OcrService, folder: Path) -> str:
+    job = service.start_job(input_path=str(folder), format="json")
+    done = wait_for(service, job.id)
+    assert done.state.value == "succeeded", done.error
+    return job.id
+
+
+def exported(factory: FakeDocumentEngineFactory) -> str:
+    """What scanscribe itself writes for the pages the fake engines read."""
+    pages = tuple(page for engine in factory.engines for page in engine.results)
+    return scanscribe.export_document(
+        DocumentResult("fake-docling", "fake-revision", pages), "json"
+    )
+
+
+def page_numbers(document: dict[str, Any]) -> list[int]:
+    return [page["number"] for page in document["pages"]]
+
+
+def test_a_docling_server_takes_json(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 1)
+    with docling() as service:
+        job = service.start_job(input_path=str(folder), format="json")
+        assert job.options.format == "json"
+
+
+def test_a_paddle_server_refuses_json(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 1)
+    with (
+        running_service() as service,
+        pytest.raises(ValueError, match="'json' needs the Docling engine.*Paddle"),
+    ):
+        service.start_job(input_path=str(folder), format="json")
+
+
+def test_the_whole_result_equals_scanscribes_export(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 6)
+    factory = FakeDocumentEngineFactory(truncated=frozenset({2}), unreadable=frozenset({3}))
+    with docling(factory) as service:
+        job_id = json_job(service, folder)
+        whole = service.whole_text(job_id)
+        reply = service.result(job_id)
+    assert whole == exported(factory)
+    assert reply.text == whole and reply.next_first_page is None
+    assert page_numbers(validate(whole, SCHEMA)) == [1, 2, 3, 4, 5, 6]
+
+
+def test_the_serializer_equals_scanscribe_on_every_kind() -> None:
+    """R3 with boxes, rows and empty fields, which the fake engine doesn't make."""
+    result = every_kind()
+    header, pages = json_pages(result)
+    assert json_document(header, pages) == scanscribe.export_document(result, "json")
+    for k in range(len(pages) + 1):
+        one = DocumentResult(result.engine, result.model_revision, result.pages[:k])
+        assert json_document(header, pages[:k]) == scanscribe.export_document(one, "json")
+
+
+def test_the_fit_matches_the_written_length() -> None:
+    """json_fit measures without writing; k pages fit exactly in the length they're written in."""
+    header, pages = json_pages(every_kind())
+    for k in range(1, len(pages) + 1):
+        length = len(json_document(header, pages[:k]))
+        assert json_fit(header, pages, length) == k
+        assert json_fit(header, pages, length - 1) == k - 1
+
+
+def test_a_range_is_one_document_of_those_pages(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 5)
+    with docling() as service:
+        job_id = json_job(service, folder)
+        reply = service.result(job_id, 2, 3)
+    assert reply.text is not None
+    assert page_numbers(validate(reply.text, SCHEMA)) == [2, 3]
+    assert (reply.first_page, reply.last_page, reply.next_first_page) == (2, 3, None)
+    assert reply.chars == len(reply.text)
+
+
+def test_a_long_whole_result_is_cut_after_the_last_page_that_fits(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 5)
+    with docling() as service:
+        job_id = json_job(service, folder)
+        whole = service.whole_text(job_id)
+        two_pages = service.result(job_id, 1, 2).text
+        assert two_pages is not None
+        service.config = service.config.model_copy(update={"max_inline_chars": len(two_pages)})
+        reply = service.result(job_id)
+    assert reply.text == two_pages
+    assert page_numbers(validate(reply.text, SCHEMA)) == [1, 2]
+    assert (reply.first_page, reply.last_page, reply.next_first_page) == (1, 2, 3)
+    assert reply.chars == len(whole)
+
+
+def test_a_range_is_cut_the_same_way(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 5)
+    with docling() as service:
+        job_id = json_job(service, folder)
+        three = service.result(job_id, 2, 4).text
+        assert three is not None
+        service.config = service.config.model_copy(update={"max_inline_chars": len(three) - 1})
+        reply = service.result(job_id, 2, 5)
+    assert reply.text is not None
+    assert page_numbers(validate(reply.text, SCHEMA)) == [2, 3]
+    assert (reply.first_page, reply.last_page, reply.next_first_page) == (2, 3, 4)
+
+
+def test_a_first_page_over_the_limit_returns_nothing_inline(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 3)
+    with docling(max_inline_chars=100) as service:
+        job_id = json_job(service, folder)
+        whole = service.result(job_id)
+        ranged = service.result(job_id, 2, 3)
+    assert whole.text is None and whole.next_first_page is None and whole.first_page is None
+    assert ranged.text is None and ranged.next_first_page == 2  # as text does
+
+
+def test_output_path_writes_the_whole_document(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 3)
+    with docling() as service:
+        job_id = json_job(service, folder)
+        path, chars = service.write_result(job_id, str(tmp_path / "out.json"))
+        whole = service.whole_text(job_id)
+    assert path.read_text() == whole and chars == len(whole)
+
+
+async def test_a_json_result_is_stored_and_served_as_json(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 2)
+    async with http_server(
+        tmp_path, document_factory=FakeDocumentEngineFactory(), engine="docling"
+    ) as s:
+        ocr = s.service.ocr
+        assert ocr is not None
+        ocr.local_paths = True  # a server-side input, so the test needs no upload
+        job_id = json_job(ocr, folder)
+        document = ocr.result_document(job_id)
+        assert document is not None and document.filename == f"ocr-{job_id}.json"
+        meta = ocr.store.metadata(document)  # type: ignore[union-attr]
+        assert meta["format"] == "json" and meta["pages"] == 2
+        response = await s.http.get(document.url)
+        whole = ocr.whole_text(job_id)
+    assert response.headers["content-type"] == "application/json"
+    assert response.headers["content-disposition"].startswith("attachment")
+    assert response.text == whole

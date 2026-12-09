@@ -42,6 +42,16 @@ def running_service(
         service.stop()
 
 
+def docling(factory: FakeDocumentEngineFactory | None = None, **kwargs: Any) -> Any:
+    """A running Docling service with fake engines."""
+    return running_service(
+        FakeEngineFactory(),
+        document_engine_factory=factory or FakeDocumentEngineFactory(),
+        engine="docling",
+        **kwargs,
+    )
+
+
 def wait_for(service: OcrService, job_id: str, timeout: float = 10.0) -> Job:
     """Wait until the job reaches a final state."""
     deadline = time.monotonic() + timeout
