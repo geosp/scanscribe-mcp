@@ -34,3 +34,5 @@ Raw reports: docs/reviews/2026-12-09-docling-engine/raw/design-review-01-*.md (t
 | N10 | Nit | fresh reader | R3, R4, R5, R7, R8, R10 hold more than one rule | fixed: R3-R17 split |
 | N11 | Nit | fresh reader | Minor undefined terms (page-marked text, models volume, token cap, conflicts rule, ...) | fixed: Terms |
 | N12 | Nit | codebase fit | ADR-0003 extended by D3; note for close | fixed: Links |
+
+## 2026-12-09 · approved · plan (phases 01, 02)

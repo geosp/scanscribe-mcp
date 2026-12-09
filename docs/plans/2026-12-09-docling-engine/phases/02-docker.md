@@ -1,13 +1,13 @@
 ---
 phase: 2
 title: Docling image and GPU check
-status: draft
+status: approved
 branch: null
 base: null
 delivers: [R14, R15, R16]
 design_review: { status: passed, rounds: 1, last: 2026-12-09 }
 impl_review: { status: none, rounds: 0, last: null }
-approved: null
+approved: 2026-12-09
 ---
 
 # Phase 02 · Docling image and GPU check
