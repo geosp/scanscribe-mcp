@@ -36,6 +36,7 @@ async def main() -> None:
         pages = sorted(folder.glob("*.png"))
         files = [("file", (page.name, page.read_bytes(), "image/png")) for page in pages]
         upload = httpx.post(link["upload_url"], files=files, timeout=120)
+        upload.raise_for_status()
         print("upload", upload.status_code, len(files), "files")
         arguments = {"upload_id": link["upload_id"], "format": fmt}
         started = await call(client, "start_ocr_job", arguments)

@@ -7,7 +7,7 @@ Phase 02, task 2.2 of [the Docling plan](../../plans/2026-12-09-docling-engine/p
 
 - **Result:** pass. Every job ran on `gpu:0`; Markdown and text results came back with headings and both columns in reading order; the offline container read the cached weights; a cancel during the first batch stopped the job after that batch. No page was flagged.
 - **Machine:** AMD Ryzen 9 8945HS, NVIDIA GeForce RTX 3060 12 GB (driver 610.43.03, CUDA 13.3), NVIDIA Container Toolkit 1.19.1, Docker 29.6.2 with Compose 5.3.1, Fedora Linux 44 (kernel 7.1.7)
-- **Versions:** image built from commit fc41bfc (`Dockerfile`, `docker-compose.docling.yml`, `src/`, `pyproject.toml`, `uv.lock` unchanged since), image `sha256:db0223704894…` (6.53 GB); scanscribe 0.3.0, mcp-service-kit 0.3.0, fastmcp 4.2.4, torch 2.15.0, torchvision 0.29.2, transformers 5.27.0, docling-core 2.110.0; model `ibm-granite/granite-docling-v2-500m` at scanscribe's pinned revision
+- **Versions:** image built from commit fc41bfc (`Dockerfile`, `docker-compose.docling.yml`, `src/`, `pyproject.toml`, `uv.lock` unchanged since; `README.md`, which the image also copies, has changed since only in its text), image `sha256:db0223704894…` (6.53 GB); scanscribe 0.3.0, mcp-service-kit 0.3.0, fastmcp 4.2.4, torch 2.15.0, torchvision 0.29.2, transformers 5.27.0, docling-core 2.110.0; model `ibm-granite/granite-docling-v2-500m` at scanscribe's pinned revision
 - **Who ran it:** an agent, delegated by the owner (see the note above)
 - **Input:** nine 1700 x 2200 PNG pages drawn by [make_pages.py](make_pages.py) in Liberation Serif: a heading, two columns of four paragraphs and a page number, all text written for this check. No book material was used.
 
@@ -51,7 +51,7 @@ docker compose $DOCLING down                                    # volumes kept
 | Start | healthy in 15 s; log: `OCR worker started; engine docling; languages -; local paths disabled` |
 | Job 1, Markdown, 4 pages | succeeded in 13.5 s (engine load included) on `gpu:0`; `## Section 1: Garden notes`, then column 1's four paragraphs, then column 2's, each page after its `<!-- page N -->` line; page numbers kept as their own block; 8,255 characters; stored as `.md`; `truncated_pages: []`, `unreadable_pages: []`; no `lang` or `columns` in the status |
 | Offline restart | the recreated container had `HF_HUB_OFFLINE=1` |
-| Job 2, text, 4 pages, offline | succeeded in 12.8 s (engine loaded from the cached weights with no network allowed); `--- Page 1 ---`, `Section 1: Garden notes`, the paragraphs in column order; 8,198 characters; stored as `.txt` |
+| Job 2, text, 4 pages, offline | succeeded in 12.8 s (engine loaded from the cached weights with `HF_HUB_OFFLINE=1`; the network itself was not blocked); `--- Page 1 ---`, `Section 1: Garden notes`, the paragraphs in column order; 8,198 characters; stored as `.txt` |
 | Job 3, 9 pages, cancelled | cancel requested 1 s after start, at page 4 of 9 (the first batch being read); the reply said the job stops after the batch; the job ended `cancelled` 6.7 s later at page 4 of 9: pages 5 to 9 were never read |
 | Job 4, Markdown, 4 pages, warm | succeeded in 7.6 s (about 0.53 pages/s); GPU memory, sampled every 0.5 s, stayed at 2,737 MiB in use for the whole job |
 | Stop | `docker compose down` removed the container and network; `scanscribe-mcp_documents` and `scanscribe-mcp_models` kept |
