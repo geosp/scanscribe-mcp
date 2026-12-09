@@ -48,3 +48,21 @@ def test_guard_passes_a_clean_session(
 def test_this_session_has_not_imported_the_engine() -> None:
     assert imported_engine_modules() == []
     assert "scanscribe.paddle_engine" not in sys.modules
+
+
+def test_guard_fails_a_session_that_imports_the_docling_stack(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = run_session(
+        pytester,
+        monkeypatch,
+        "import sys, types\n\n"
+        "def test_imports_torch():\n"
+        "    sys.modules['torch'] = types.ModuleType('torch')\n",
+    )
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*the tests imported the OCR engine: torch*"])
+
+
+def test_this_session_has_not_imported_docling() -> None:
+    assert "scanscribe.docling_engine" not in sys.modules

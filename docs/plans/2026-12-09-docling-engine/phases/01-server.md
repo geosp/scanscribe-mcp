@@ -27,14 +27,14 @@ Markdown jobs. Tests use fake engines only; CI still installs no extras.
 
 ### 2. Engine, format and results
 
-- [ ] 2.1 Add `SCANSCRIBE_MCP_ENGINE`, the Docling start-up checks and `document_engine_factory` (D1, D5, R12). Verify: tests for the missing-extra line without importing torch, the injected-factory skip, and `DEFAULT_COLUMNS` refused.
-- [ ] 2.2 Add `format` to `start_ocr_job` and the job options; refuse `markdown` on Paddle, `columns>1` and `lang` on Docling; Docling jobs show no `lang` or `columns` (R6, R7, R8, D5). Verify: a tool test per refusal; a reply test.
-- [ ] 2.3 Run Docling jobs with `extract_source`; cache and drop the engine as Paddle's; keep per-page blocks; store `ocr-<id>.txt|md` with a `text/markdown` MIME type (R3, R4, R5, R13, D2, notes.md#d2). Verify: blocks equal `export_document` for both formats; a page-range test; a two-job and an error-reload test; a no-GPU test.
-- [ ] 2.4 Report `truncated_pages` and `unreadable_pages` (R9, D6). Verify: a fake engine flags pages 2 and 3; both tools report them.
-- [ ] 2.5 Name the batch in the watchdog message; test cancel and timeout per batch (R10, R11, D4). Verify: watchdog and cancel tests with a fake batch engine.
+- [x] 2.1 Add `SCANSCRIBE_MCP_ENGINE`, the Docling start-up checks and `document_engine_factory` (D1, D5, R12). Verify: tests for the missing-extra line without importing torch, the injected-factory skip, and `DEFAULT_COLUMNS` refused.
+- [x] 2.2 Add `format` to `start_ocr_job` and the job options; refuse `markdown` on Paddle, `columns>1` and `lang` on Docling; Docling jobs show no `lang` or `columns` (R6, R7, R8, D5). Verify: a tool test per refusal; a reply test.
+- [x] 2.3 Run Docling jobs with `extract_source`; cache and drop the engine as Paddle's; keep per-page blocks; store `ocr-<id>.txt|md` with a `text/markdown` MIME type (R3, R4, R5, R13, D2, notes.md#d2). Verify: blocks equal `export_document` for both formats; a page-range test; a two-job and an error-reload test; a no-GPU test.
+- [x] 2.4 Report `truncated_pages` and `unreadable_pages` (R9, D6). Verify: a fake engine flags pages 2 and 3; both tools report them.
+- [x] 2.5 Name the batch in the watchdog message; test cancel and timeout per batch (R10, R11, D4). Verify: watchdog and cancel tests with a fake batch engine.
 
 ### 3. Agent-facing text, tests and docs
 
 - [ ] 3.1 Make the server instructions and the start and result tools' descriptions follow the engine (`lang`, `columns`, formats, page markers, batch cancel). Verify: a test per engine on `get_instructions` and the tool descriptions.
-- [ ] 3.2 Add a fake document engine to `tests/fakes.py`; widen the guard to `torch`, `torchvision`, `transformers`, `docling_core` and `scanscribe.docling_engine` (R17). Verify: the guard test fails a session that imports one.
+- [x] 3.2 Add a fake document engine to `tests/fakes.py`; widen the guard to `torch`, `torchvision`, `transformers`, `docling_core` and `scanscribe.docling_engine` (R17). Verify: the guard test fails a session that imports one.
 - [ ] 3.3 README (engine setting, `format`, flagged pages, Docling's limits, batch timing) and `docs/ARCHITECTURE.md` (the `format` input, `.md` downloads as attachments). Verify: every check in AGENTS.md passes.

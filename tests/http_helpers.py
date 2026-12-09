@@ -24,7 +24,7 @@ from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
 from scanscribe_mcp.server import ScanscribeMCPServer
 from scanscribe_mcp.service import ScanscribeMCPService
 
-from .fakes import FakeEngineFactory
+from .fakes import FakeDocumentEngineFactory, FakeEngineFactory
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_URL = "http://scanscribe.test:8302"
@@ -63,10 +63,11 @@ async def http_server(
     factory: FakeEngineFactory | None = None,
     *,
     auth: bool = True,
+    document_factory: FakeDocumentEngineFactory | None = None,
     **ocr: Any,
 ) -> AsyncIterator[HttpServer]:
     config = http_config(tmp_path, auth=auth, **ocr)
-    service = ScanscribeMCPService(config, factory or FakeEngineFactory())
+    service = ScanscribeMCPService(config, factory or FakeEngineFactory(), document_factory)
     server = ScanscribeMCPServer(config.server, service)
     app = server.create_asgi_app()
     assert server._mcp_app is not None

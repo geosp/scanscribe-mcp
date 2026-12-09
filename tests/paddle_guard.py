@@ -1,6 +1,7 @@
-"""Fail the test session if PaddlePaddle or PaddleOCR was imported (R24).
+"""Fail the test session if an OCR engine stack was imported (R24; Docling plan R17).
 
-Tests use the fake engine only, so neither module may ever be in sys.modules. conftest.py
+Tests use fake engines only, so PaddlePaddle, PaddleOCR, PyTorch, Transformers and docling-core
+may never be in sys.modules, nor scanscribe's Docling adapter. conftest.py
 imports the hook from here; test_paddle_guard.py runs it in a separate session.
 """
 
@@ -10,11 +11,18 @@ import sys
 
 import pytest
 
-ENGINE_MODULES = frozenset({"paddle", "paddleocr"})
+ENGINE_MODULES = frozenset(
+    {"paddle", "paddleocr", "torch", "torchvision", "transformers", "docling_core"}
+)
+ADAPTER_MODULES = frozenset({"scanscribe.docling_engine"})
 
 
 def imported_engine_modules() -> list[str]:
-    return sorted(name for name in sys.modules if name.split(".")[0] in ENGINE_MODULES)
+    return sorted(
+        name
+        for name in sys.modules
+        if name.split(".")[0] in ENGINE_MODULES or name in ADAPTER_MODULES
+    )
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
