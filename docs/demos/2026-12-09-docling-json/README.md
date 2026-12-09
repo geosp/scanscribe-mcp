@@ -8,7 +8,8 @@ Phase 01, task 4.1 of [the JSON plan](../../plans/2026-12-09-json-output/phases/
 - **Result:** pass. The job ran on `gpu:0`. The schema resource was listed as `application/schema+json` and is a valid JSON Schema 2020-12. The whole result, its download and the page range 2–3 each validated against it. The download was byte-identical to the inline result. The page numbers came back as `page_footer` blocks.
 - **Machine:** AMD Ryzen 9 8945HS, NVIDIA GeForce RTX 3060 12 GB (driver 610.43.03, CUDA 13.3), NVIDIA Container Toolkit 1.19.1, Docker 29.6.2 with Compose 5.3.1, Fedora Linux 44 (kernel 7.1.7)
 - **Versions:**
-  - image built from commit 608c5af (`src/`, `pyproject.toml` and `uv.lock` as at that commit): image `sha256:48f675324e8c…` (6.53 GB);
+  - image built from commit 608c5af: image `sha256:48f675324e8c…` (6.53 GB);
+  - rerun after the implementation review's fixes, on an image rebuilt from commit 5cd51ab: image `sha256:0f7ec56ad24d…` (6.53 GB);
   - in the image: scanscribe 0.3.0, mcp-service-kit 0.3.0, fastmcp 4.2.4, torch 2.15.0, transformers 5.27.0, docling-core 2.110.0;
   - on the host: jsonschema 4.26.0;
   - model `ibm-granite/granite-docling-v2-500m` at scanscribe's pinned revision, from the cache on the `models` volume.
@@ -48,6 +49,7 @@ docker compose $DOCLING up -d                                   # recreated on t
 | Whole result | `Job …: 4 pages, 16751 characters.`, inline and not cut (`next_first_page` null); `schema` field named the resource; valid; `schema_version` 1, engine `docling`; pages 1–4; 40 blocks: 4 `heading`, 32 `paragraph`, 4 `page_footer`, all with a `bbox` |
 | Download | `ocr-<job id>.json`, `application/json`, sent as an attachment; byte-identical to the inline result; valid |
 | Page range 2–3 | `Pages 2 to 3 of 4.`; one document of pages 2 and 3, 8,439 characters; `schema` field present; valid |
+| Rerun at 5cd51ab | after the implementation review changed the range check and the `output_path` reply: rebuilt in 3 s from cached layers; the job succeeded in 13.7 s on `gpu:0`; every check passed again with the same results (16,751 and 8,439 characters, the same kinds and boxes) |
 | Page 1's blocks | heading at order 0 with `level` 1, then column 1's four paragraphs, then column 2's, each with its box, then the page number `1` as `page_footer` at order 9 |
 
 For comparison, the earlier check's Markdown result for the same four pages had 8,255 characters, so JSON is about twice as long here.
