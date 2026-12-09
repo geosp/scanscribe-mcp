@@ -40,4 +40,4 @@ are unchanged; a manual check on the GPU validates two real results against the 
 
 ### 4. Manual check
 
-- [ ] 4.1 Rebuild the Docling image with `docker-compose.docling.yml`, run one whole JSON job and one page-range request on pages from `docs/demos/2026-12-09-docling-gpu-check/make_pages.py`, validate both against the schema read from the server, and record it in `docs/demos/<date>-docling-json/README.md`. No book material. Verify: the record shows both validations passing.
+- [x] 4.1 Rebuild the Docling image with `docker-compose.docling.yml`, run one whole JSON job and one page-range request on pages from `docs/demos/2026-12-09-docling-gpu-check/make_pages.py`, validate both against the schema read from the server, and record it in `docs/demos/<date>-docling-json/README.md`. No book material. Verify: the record shows both validations passing.
