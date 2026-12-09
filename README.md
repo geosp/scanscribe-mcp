@@ -104,7 +104,7 @@ docker compose $DOCLING up -d --build
 - **Driver:** PyTorch's CUDA 13.2 libraries come inside the image, so the host needs a driver that supports CUDA 13.2 or later; `nvidia-smi` shows the highest CUDA version the driver supports. Paddle's image needs only CUDA 12.6.
 - **Weights:** the model's weights (about 1.2 GB) are kept in `/cache/huggingface` on the `models` volume (`HF_HOME`), so only the first container downloads them. To fetch them before the first job: `docker compose $DOCLING run --rm scanscribe python -c "import scanscribe; scanscribe.load_document_engine(None)"`.
 - **Offline:** once the weights are cached, set `HF_HUB_OFFLINE=1` in `.env` and restart; the container then never contacts Hugging Face, and a missing model fails the job with a message saying so.
-- **Removing the weights:** `docker compose $DOCLING run --rm scanscribe hf cache rm model/ibm-granite/granite-docling-v2-500m`. Deleting the `models` volume removes them too, with Paddle's models.
+- **Removing the weights:** `docker compose $DOCLING run --rm scanscribe hf cache rm -y model/ibm-granite/granite-docling-v2-500m` (add `--dry-run` first to see what it would delete). Deleting the `models` volume removes them too, with Paddle's models.
 - **Switching engines:** both setups run the same `scanscribe` service, so switching recreates the container and forgets running jobs and upload links. Let jobs finish first. Stored documents stay.
 
 ## Tools
