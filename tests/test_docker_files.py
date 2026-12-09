@@ -131,7 +131,16 @@ def test_data_and_models_live_on_the_volumes() -> None:
     assert env["PADDLE_PDX_CACHE_HOME"].startswith("/cache/")
     assert SERVICE["ports"][0].endswith(f":{env['MCP_PORT']}")
     assert SERVICE["restart"] == "unless-stopped"  # R28: an exit 70 comes back
-    assert "--extra gpu" in DOCKERFILE and re.search(r"^USER scanscribe$", DOCKERFILE, re.M)
+    assert re.search(r"^USER scanscribe$", DOCKERFILE, re.M)
+
+
+def test_the_default_build_installs_the_gpu_extra() -> None:
+    """Docling plan D3: one Dockerfile; EXTRA picks the engine build and defaults to Paddle's
+    `gpu`, and both uv sync steps install it."""
+    assert re.search(r"^ARG EXTRA=gpu$", DOCKERFILE, re.M)
+    syncs = re.findall(r"uv sync [^\n]*", DOCKERFILE)
+    assert len(syncs) == 2 and all('--extra "${EXTRA}"' in sync for sync in syncs)
+    assert "/cache/huggingface" in DOCKERFILE
 
 
 def test_the_build_context_is_an_allow_list() -> None:

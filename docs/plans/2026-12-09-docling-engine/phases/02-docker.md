@@ -21,7 +21,7 @@ server on the GPU, offline once its weights are on the `models` volume.
 
 ### 1. Image
 
-- [ ] 1.1 Add `ARG EXTRA=gpu` to the Dockerfile and create `/cache/huggingface` (D3). Verify: `test_docker_files.py` checks the default build still installs `gpu` (its `--extra gpu` assertion updated).
+- [x] 1.1 Add `ARG EXTRA=gpu` to the Dockerfile and create `/cache/huggingface` (D3). Verify: `test_docker_files.py` checks the default build still installs `gpu` (its `--extra gpu` assertion updated).
 - [ ] 1.2 Add `docker-compose.docling.yml`: `EXTRA=docling`, the `scanscribe-mcp:docling` tag, `SCANSCRIBE_MCP_ENGINE`, `HF_HOME`, `HF_HUB_OFFLINE` passthrough (D3, R14). Verify: a `test_docker_files.py` test on the merged `docker compose config`.
 
 ### 2. Docs and manual check
