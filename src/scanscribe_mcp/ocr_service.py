@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import json
 import logging
 import math
 import os
@@ -32,6 +33,7 @@ import scanscribe
 from scanscribe import (
     IMAGE_EXTENSIONS,
     DocumentEngine,
+    DocumentResult,
     OcrEngine,
     PageImage,
     PageResult,
@@ -79,8 +81,14 @@ class DocumentEngineFactory(Protocol):
 
 SourceOpener = Callable[[Path, int, int], PageSource]
 
-FORMATS = ("text", "markdown")
-"""The result formats a job may ask for; Paddle writes only `text` (Docling plan R5, R6)."""
+FORMATS = ("text", "markdown", "json")
+"""The result formats a job may ask for; Paddle writes only `text` (Docling plan R5, R6; JSON
+plan R1, R2)."""
+
+SCHEMA_URI = "scanscribe://schemas/document-v1.json"
+"""The MCP resource holding the JSON results' schema (JSON plan D4, R10)."""
+
+SCHEMA_FILE = Path(__file__).parent / "schemas" / "document-v1.json"
 
 
 class JobCancelled(Exception):
@@ -132,10 +140,67 @@ def document_block(page: PageResult, format: str) -> str:
     return page_block(page.number, lines)
 
 
+def page_range(first_page: int | None, last_page: int | None, total: int) -> tuple[int, int]:
+    """The pages a range asks for, defaulting to the first and last; ValueError when out of
+    range (R13). Text and JSON ranges share it (JSON plan D3)."""
+    first = 1 if first_page is None else first_page
+    last = total if last_page is None else last_page
+    if not 1 <= first <= last <= total:
+        raise ValueError(f"pages {first} to {last} are out of range; the result has {total} pages")
+    return first, last
+
+
 def join_blocks(blocks: list[str], format: str) -> str:
     """The whole result from its page blocks; Markdown ends with a newline, as scanscribe's."""
     text = "\n\n".join(blocks)
     return text + "\n" if format == "markdown" else text
+
+
+def json_pages(result: DocumentResult) -> tuple[dict[str, object], list[str]]:
+    """Each page's object, exported alone by scanscribe's own writer and kept as compact JSON,
+    and the header that writer puts around it (JSON plan D1)."""
+    header: dict[str, object] | None = None
+    pages: list[str] = []
+    for page in result.pages:
+        one = DocumentResult(result.engine, result.model_revision, (page,))
+        document = json.loads(scanscribe.export_document(one, "json"))
+        (only,) = document.pop("pages")
+        pages.append(json.dumps(only, ensure_ascii=False))
+        header = header or document
+    if header is None:  # no pages: the writer's header around an empty list
+        empty = DocumentResult(result.engine, result.model_revision, ())
+        header = json.loads(scanscribe.export_document(empty, "json"))
+        del header["pages"]
+    return header, pages
+
+
+def json_document(header: dict[str, object], pages: Sequence[str]) -> str:
+    """The header around some of a job's page objects, written as scanscribe writes JSON, so the
+    whole job equals `export_document(result, "json")` (JSON plan D2)."""
+    document = {**header, "pages": [json.loads(page) for page in pages]}
+    return json.dumps(document, ensure_ascii=False, indent=1) + "\n"
+
+
+def json_page_length(page: str) -> int:
+    """What one page adds to `json_document`'s length, before the comma between pages: the
+    page written with indent 1, two levels deep (notes.md#d2 of the JSON plan)."""
+    pretty = json.dumps(json.loads(page), ensure_ascii=False, indent=1)
+    return len(pretty) + 2 * (pretty.count("\n") + 1)
+
+
+def json_fit(header: dict[str, object], pages: Sequence[str], limit: int) -> int:
+    """How many of `pages`, from the first, fit in a `json_document` of at most `limit`
+    characters (JSON plan D3). Measured page by page, without writing the document each time."""
+    length = len(json_document(header, []))
+    count = 0
+    for page in pages:
+        # The first page turns "[]" into "[\n" + page + "\n ]", 3 more than the page; each
+        # later one adds ",\n" and itself.
+        length += json_page_length(page) + (3 if count == 0 else 2)
+        if length > limit:
+            break
+        count += 1
+    return count
 
 
 @dataclass(frozen=True)
@@ -144,6 +209,7 @@ class _Outcome:
 
     pages: list[list[str]] | None = None
     blocks: list[str] | None = None
+    json_header: dict[str, object] | None = None
     truncated_pages: tuple[int, ...] = ()
     unreadable_pages: tuple[int, ...] = ()
 
@@ -559,16 +625,23 @@ class OcrService:
         job = self.succeeded_job(job_id)
         if job.pages is not None:
             return scanscribe.format_pages(job.pages)
+        if job.options.format == "json":
+            assert job.json_header is not None and job.blocks is not None
+            return json_document(job.json_header, job.blocks)
         return join_blocks(self.page_blocks(job_id), job.options.format)
 
     def result(
         self, job_id: str, first_page: int | None = None, last_page: int | None = None
     ) -> ResultSlice:
         """The whole text inline if it fits, else none; or a page range, cut at a page so it
-        fits (R13)."""
+        fits (R13). JSON comes back as one document, cut to fit even when whole (JSON plan D3)."""
         pages = self.page_blocks(job_id)
         total = len(pages)
         limit = self.config.max_inline_chars
+        job = self.succeeded_job(job_id)
+        if job.options.format == "json":
+            assert job.json_header is not None
+            return self._json_result(job.json_header, pages, first_page, last_page)
         if first_page is None and last_page is None:
             text = self.whole_text(job_id)
             fits = len(text) <= limit
@@ -580,12 +653,7 @@ class OcrService:
                 next_first_page=None,
                 chars=len(text),
             )
-        first = 1 if first_page is None else first_page
-        last = total if last_page is None else last_page
-        if not 1 <= first <= last <= total:
-            raise ValueError(
-                f"pages {first} to {last} are out of range; the result has {total} pages"
-            )
+        first, last = page_range(first_page, last_page, total)
         blocks: list[str] = []
         length = 0
         number = first
@@ -604,6 +672,33 @@ class OcrService:
             last_page=number - 1 if blocks else None,
             next_first_page=number if number <= last else None,
             chars=length,
+        )
+
+    def _json_result(
+        self,
+        header: dict[str, object],
+        pages: list[str],
+        first_page: int | None,
+        last_page: int | None,
+    ) -> ResultSlice:
+        """A JSON job's pages from `first_page` as one document, cut after the last page that fits
+        the inline limit (JSON plan D2, D3, R4-R6). A whole result keeps the whole length in
+        `chars`; a range gives the length returned."""
+        total = len(pages)
+        whole = first_page is None and last_page is None
+        first, last = (1, total) if whole else page_range(first_page, last_page, total)
+        chosen = pages[first - 1 : last]
+        count = json_fit(header, chosen, self.config.max_inline_chars)
+        text = json_document(header, chosen[:count]) if count or not chosen else None
+        number = first + count
+        return ResultSlice(
+            text=text,
+            total_pages=total,
+            first_page=first if count else None,
+            last_page=number - 1 if count else None,
+            # As for text, a range names where to go on even when its first page is too long.
+            next_first_page=number if (count or not whole) and number <= last else None,
+            chars=len(json_document(header, pages)) if whole else len(text or ""),
         )
 
     def write_result(self, job_id: str, output_path: str) -> tuple[Path, int]:
@@ -667,6 +762,7 @@ class OcrService:
             JobState.SUCCEEDED,
             pages=outcome.pages,
             blocks=outcome.blocks,
+            json_header=outcome.json_header,
             truncated_pages=outcome.truncated_pages,
             unreadable_pages=outcome.unreadable_pages,
             result_document=result_document,
@@ -688,7 +784,8 @@ class OcrService:
             self.store.delete(result_document)  # the job left `running` meanwhile
 
     def _save_result(self, job: Job, outcome: _Outcome) -> str | None:
-        """Over HTTP, store the result as ocr-<job id>.txt, or .md for Markdown; meta.json gets
+        """Over HTTP, store the result as ocr-<job id>.txt, .md for Markdown or .json for JSON (JSON
+        plan R7); meta.json gets
         the options and page count, never text (D6, R20, R22; Docling plan D2, D5)."""
         if self.store is None:
             return None
@@ -696,10 +793,14 @@ class OcrService:
         if outcome.pages is not None:
             text = scanscribe.format_pages(outcome.pages)
             metadata: dict[str, object] = {"lang": options.lang, "columns": options.columns}
+        elif options.format == "json":
+            assert outcome.json_header is not None
+            text = json_document(outcome.json_header, outcome.blocks or [])
+            metadata = {"engine": options.engine, "format": options.format}
         else:
             text = join_blocks(outcome.blocks or [], options.format)
             metadata = {"engine": options.engine, "format": options.format}
-        suffix = "md" if options.format == "markdown" else "txt"
+        suffix = {"markdown": "md", "json": "json"}.get(options.format, "txt")
         document = self.store.save(
             text.encode("utf-8"),
             f"ocr-{job.id}.{suffix}",
@@ -794,8 +895,14 @@ class OcrService:
             try:
                 if isinstance(tracked, _TrackedDocumentEngine):
                     result = scanscribe.extract_source(source, tracked, on_page=on_page)
+                    header: dict[str, object] | None = None
+                    if options.format == "json":
+                        header, blocks = json_pages(result)
+                    else:
+                        blocks = [document_block(page, options.format) for page in result.pages]
                     return _Outcome(
-                        blocks=[document_block(page, options.format) for page in result.pages],
+                        blocks=blocks,
+                        json_header=header,
                         truncated_pages=tuple(p.number for p in result.pages if p.truncated),
                         unreadable_pages=tuple(p.number for p in result.pages if p.decode_error),
                     )

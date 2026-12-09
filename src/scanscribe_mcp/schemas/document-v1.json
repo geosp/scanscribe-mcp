@@ -1,0 +1,55 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "scanscribe://schemas/document-v1.json",
+ "title": "scanscribe document, schema version 1",
+ "description": "A Docling job's JSON result: scanscribe's export_document(result, \"json\"), or the same document holding only some of its pages. Pages are in order; each block carries its page number and its place in the page's reading order.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": ["schema_version", "engine", "model_revision", "pages"],
+ "properties": {
+  "schema_version": {"const": 1},
+  "engine": {"type": "string", "description": "The engine that read the pages."},
+  "model_revision": {"type": "string", "description": "The model's pinned revision."},
+  "pages": {"type": "array", "items": {"$ref": "#/$defs/page"}}
+ },
+ "$defs": {
+  "page": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": ["number", "truncated", "decode_error", "blocks"],
+   "properties": {
+    "number": {"type": "integer", "minimum": 1, "description": "The page's number in the input, from 1."},
+    "truncated": {"type": "boolean", "description": "The model hit its output limit on this page; its text may be incomplete."},
+    "decode_error": {"type": "boolean", "description": "The model's output for this page couldn't be read; the page has no blocks."},
+    "blocks": {"type": "array", "items": {"$ref": "#/$defs/block"}}
+   }
+  },
+  "block": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": ["page", "order", "kind", "text", "level", "rows", "bbox"],
+   "properties": {
+    "page": {"type": "integer", "minimum": 1, "description": "The number of the page holding the block."},
+    "order": {"type": "integer", "minimum": 0, "description": "The block's place in the page's reading order, from 0."},
+    "kind": {
+     "enum": ["heading", "paragraph", "list_item", "table", "equation", "caption", "footnote", "page_header", "page_footer", "picture"],
+     "description": "What the block is. page_header and page_footer are running heads, page numbers and the like."
+    },
+    "text": {"type": "string", "description": "Plain text; LaTeX for an equation; a table's cells row by row, one row per line."},
+    "level": {"type": ["integer", "null"], "description": "A heading's level as the engine gives it; null otherwise."},
+    "rows": {
+     "type": ["array", "null"],
+     "items": {"type": "array", "items": {"type": "string"}},
+     "description": "A table's cells, row by row; null for any other block."
+    },
+    "bbox": {
+     "type": ["array", "null"],
+     "items": {"type": "number"},
+     "minItems": 4,
+     "maxItems": 4,
+     "description": "[left, top, right, bottom] as fractions of the page's width and height from its top left; null when unknown."
+    }
+   }
+  }
+ }
+}

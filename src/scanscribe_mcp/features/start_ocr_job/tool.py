@@ -23,7 +23,10 @@ get_ocr_result(job_id)."""
 DESCRIPTIONS = {
     "paddle": COMMON + " This server's Paddle engine writes only the text format.",
     "docling": COMMON + " This server's Docling engine reads whole pages, columns included: "
-    "leave out lang and columns. Pass format=markdown for headings, lists and tables.",
+    "leave out lang and columns. Pass format=markdown for headings, lists and tables, or "
+    "format=json for every block with its kind (heading, footnote, page_header, ...), reading "
+    "order, table rows and bounding box; its schema is the MCP resource "
+    "scanscribe://schemas/document-v1.json.",
 }
 
 
@@ -60,7 +63,9 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
         ] = None,
         format: Annotated[
             str | None,
-            Field(description="Result format: text (default), or markdown on a Docling server"),
+            Field(
+                description="Result format: text (default), or markdown or json on a Docling server"
+            ),
         ] = None,
     ) -> ToolResult:
         with tool_errors("start_ocr_job"):
