@@ -260,3 +260,63 @@ async def test_a_json_result_is_stored_and_served_as_json(tmp_path: Path) -> Non
     assert response.headers["content-type"] == "application/json"
     assert response.headers["content-disposition"].startswith("attachment")
     assert response.text == whole
+
+
+# --- get_ocr_result's replies (task 2.5; D3, D6, R6, R9, R11) ------------------------------
+
+
+async def test_every_json_reply_names_the_schema_and_has_the_url(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 4)
+    async with http_server(
+        tmp_path, document_factory=FakeDocumentEngineFactory(), engine="docling"
+    ) as s:
+        ocr = s.service.ocr
+        assert ocr is not None
+        ocr.local_paths = True  # a server-side input, so the test needs no upload
+        job_id = json_job(ocr, folder)
+        url = f"/ocr-{job_id}.json"
+        call = s.mcp.call_tool
+
+        whole = (await call("get_ocr_result", {"job_id": job_id})).structured_content
+        ranged = (
+            await call("get_ocr_result", {"job_id": job_id, "first_page": 2, "last_page": 3})
+        ).structured_content
+        two_pages = ranged["text"] if ranged else ""
+        ocr.config = ocr.config.model_copy(update={"max_inline_chars": len(two_pages) + 1})
+        cut = (await call("get_ocr_result", {"job_id": job_id})).structured_content
+        ocr.config = ocr.config.model_copy(update={"max_inline_chars": 100})
+        too_long = (await call("get_ocr_result", {"job_id": job_id})).structured_content
+
+    for reply in (whole, ranged, cut, too_long):
+        assert reply is not None
+        assert reply["schema"] == SCHEMA_URI and SCHEMA_URI in reply["message"]
+        assert reply["url"].endswith(url)
+    assert whole is not None and ranged is not None and cut is not None and too_long is not None
+    assert page_numbers(validate(whole["text"], SCHEMA)) == [1, 2, 3, 4]
+    assert page_numbers(validate(ranged["text"], SCHEMA)) == [2, 3]
+
+    assert page_numbers(validate(cut["text"], SCHEMA)) == [1, 2]
+    assert (cut["first_page"], cut["last_page"], cut["next_first_page"]) == (1, 2, 3)
+    assert cut["chars"] == whole["chars"] and cut["inline"] is True
+    assert "pages 1 to 2 of 4" in cut["message"]
+    assert "continue with first_page=3" in cut["message"]
+
+    assert too_long["text"] is None and too_long["next_first_page"] is None
+    assert "no text is returned" in too_long["message"]
+    assert "page ranges" in too_long["message"] and "download it" in too_long["message"]
+
+
+async def test_text_and_markdown_replies_have_no_schema(tmp_path: Path) -> None:
+    folder = make_pages(tmp_path / "pages", 1)
+    async with stdio_client(FakeDocumentEngineFactory(), engine="docling") as client:
+        for format in ("text", "markdown"):
+            started = await client.call_tool(
+                "start_ocr_job", {"input_path": str(folder), "format": format}
+            )
+            assert started.structured_content is not None
+            job_id = started.structured_content["job_id"]
+            await client.call_tool("get_ocr_job", {"job_id": job_id, "wait_s": 10})
+            reply = await client.call_tool("get_ocr_result", {"job_id": job_id})
+            assert reply.structured_content is not None
+            assert "schema" not in reply.structured_content
+            assert "scanscribe://" not in reply.structured_content["message"]
