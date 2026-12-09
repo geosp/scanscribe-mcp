@@ -4,8 +4,8 @@ title: Pin bump and Docling in the server
 status: draft
 branch: null
 base: null
-delivers: [R1, R2, R3, R4, R5, R6, R7, R10]
-design_review: { status: changes-requested, rounds: 1, last: 2026-12-09 }
+delivers: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R17]
+design_review: { status: passed, rounds: 1, last: 2026-12-09 }
 impl_review: { status: none, rounds: 0, last: null }
 approved: null
 ---
@@ -14,24 +14,27 @@ approved: null
 
 ## Goal
 
-The server runs on scanscribe `v0.3.0`, Paddle as before, and a Docling server runs jobs in any
-of the four formats with fake engines in the tests.
+The server runs on scanscribe `v0.3.0`, Paddle as before, and a Docling server runs text and
+Markdown jobs. Tests use fake engines only; CI still installs no extras.
 
 ## Tasks
 
-### 1. Dependencies
+### 1. Dependencies and project rules
 
-- [ ] 1.1 Pin `v0.3.0` in the base dependency and `cpu`/`gpu`; add the `docling` extra and the three-extra `conflicts` rule; relock with `uvx --from uv==0.13.5 uv lock` (R1, R2). Verify: full test suite passes unchanged; `uv sync --extra docling --extra gpu --dry-run` is refused.
+- [ ] 1.1 Pin `v0.3.0` in the base dependency and `cpu`/`gpu`; add the `docling` extra and the three-extra `conflicts` rule, no new index (notes.md#sources); relock with `uvx --from uv==0.13.5 uv lock` (R1, R2). Verify: the test suite passes; `uv sync --extra docling --extra gpu --dry-run` is refused.
+- [ ] 1.2 List the new lock entries whose licences fail CI's `licenses` job; the owner decides; add the approved exemptions to `ci.yml` and the decision to `docs/decision-log.md`. Verify: the `licenses` job passes on the PR.
+- [ ] 1.3 Update AGENTS.md's hard constraints (three extras; Docling GPU-only) and log the change in `docs/decision-log.md`. Verify: `uv run .agents/sync_agents.py --check`.
 
-### 2. Engine choice and format
+### 2. Engine, format and results
 
-- [ ] 2.1 Add `SCANSCRIBE_MCP_ENGINE` to the config and pick the factory in `service.py`; refuse to start when the extra is missing (D1, R3). Verify: config tests; a missing-extra start fails with one clear line.
-- [ ] 2.2 Add `format` to `start_ocr_job` and the job options; refuse non-`text` on Paddle and `columns>1` or `lang` on Docling (R4, R5, D2). Verify: tool tests for each refusal.
-- [ ] 2.3 Run Docling jobs through `extract_source`, keep the `DocumentResult`, export it for results, page ranges, `output_path` and the store (R3, R4, D2, notes.md#d2). Verify: tests per format and for a page range.
-- [ ] 2.4 Report flagged pages in `get_ocr_job` and `get_ocr_result` (R6). Verify: test with a fake engine flagging pages.
-- [ ] 2.5 Check that cancel and the watchdog act per batch (R7, D4). Verify: cancel test with a fake batch engine; no later batch read.
+- [ ] 2.1 Add `SCANSCRIBE_MCP_ENGINE`, the Docling start-up checks and `document_engine_factory` (D1, D5, R12). Verify: tests for the missing-extra line without importing torch, the injected-factory skip, and `DEFAULT_COLUMNS` refused.
+- [ ] 2.2 Add `format` to `start_ocr_job` and the job options; refuse `markdown` on Paddle, `columns>1` and `lang` on Docling; Docling jobs show no `lang` or `columns` (R6, R7, R8, D5). Verify: a tool test per refusal; a reply test.
+- [ ] 2.3 Run Docling jobs with `extract_source`; cache and drop the engine as Paddle's; keep per-page blocks; store `ocr-<id>.txt|md` with a `text/markdown` MIME type (R3, R4, R5, R13, D2, notes.md#d2). Verify: blocks equal `export_document` for both formats; a page-range test; a two-job and an error-reload test; a no-GPU test.
+- [ ] 2.4 Report `truncated_pages` and `unreadable_pages` (R9, D6). Verify: a fake engine flags pages 2 and 3; both tools report them.
+- [ ] 2.5 Name the batch in the watchdog message; test cancel and timeout per batch (R10, R11, D4). Verify: watchdog and cancel tests with a fake batch engine.
 
-### 3. Tests and docs
+### 3. Agent-facing text, tests and docs
 
-- [ ] 3.1 Add a fake document engine to `tests/fakes.py` and extend `paddle_guard.py` to `torch`, `transformers`, `docling_core` (R10). Verify: guard test fails a session that imports one.
-- [ ] 3.2 README: `SCANSCRIBE_MCP_ENGINE`, `format`, flagged pages, Docling's limits and batch timing. Verify: `uv run pytest tests/test_docs.py` and all checks in AGENTS.md pass.
+- [ ] 3.1 Make the server instructions and the start and result tools' descriptions follow the engine (`lang`, `columns`, formats, page markers, batch cancel). Verify: a test per engine on `get_instructions` and the tool descriptions.
+- [ ] 3.2 Add a fake document engine to `tests/fakes.py`; widen the guard to `torch`, `torchvision`, `transformers`, `docling_core` and `scanscribe.docling_engine` (R17). Verify: the guard test fails a session that imports one.
+- [ ] 3.3 README (engine setting, `format`, flagged pages, Docling's limits, batch timing) and `docs/ARCHITECTURE.md` (the `format` input, `.md` downloads as attachments). Verify: every check in AGENTS.md passes.
