@@ -77,3 +77,6 @@ Raw report: docs/reviews/2026-12-09-docling-engine/raw/impl-review-02-contract.m
 | J9 | Nit | contract | 2.2: demo folder `-docling-gpu-check` vs task's `-docling-gpu` | accepted: a more specific slug; the task's name is a pattern |
 | J10 | Nit | contract | plan.md phase table shows 02 at 0/4 tasks | fixed: plan.md phase table 4/4 |
 | J11 | Nit | contract | 2.2: demo check_client.py repeats the earlier demo's flow; upload doesn't raise on failure | fixed: raise_for_status() after the upload; repetition accepted, demos stand alone |
+
+## 2026-12-09 · done · phase 02
+Verification: every AGENTS.md check from a clean clone of cbca93a (305 tests passed). Manual check: docs/demos/2026-12-09-docling-gpu-check/README.md (R14, R15, R16 on an RTX 3060). No second impl-review round: the owner went to done after round 1's fixes; J1 is pinned by test_offline_mode_from_the_env_file_reaches_the_container. CI on PR #15 runs once these commits are pushed.

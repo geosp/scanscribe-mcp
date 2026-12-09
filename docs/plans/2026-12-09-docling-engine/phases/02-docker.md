@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: Docling image and GPU check
-status: impl-reviewed
+status: done
 branch: feat/14-docling-engine
 base: 3effbed26bd47c0bce233f803dbaec034b482fd6
 delivers: [R14, R15, R16]
