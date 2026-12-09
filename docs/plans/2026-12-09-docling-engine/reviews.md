@@ -55,3 +55,6 @@ Raw report: docs/reviews/2026-12-09-docling-engine/raw/impl-review-01-contract.m
 | I9 | Nit | contract | R10: watchdog during page render names a one-page batch | accepted: the message is still roughly right while the next page renders |
 | I10 | Nit | contract | R1: Paddle agent-facing text re-wrapped and extended | contested: R1 covers tools, results and errors; task 3.1 asked for engine-aware text |
 | I11 | Nit | contract | 2.3: succeeded_pages is dead code | fixed: succeeded_pages removed (ocr_service.py) |
+
+## 2026-12-09 · done · phase 01
+Verification: every AGENTS.md check from a clean clone of 999336b (302 tests passed); CI green on PR #15 at 999336b. No manual check in this phase: the real engine on a GPU is phase 02 (R16).
