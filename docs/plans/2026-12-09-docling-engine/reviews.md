@@ -36,3 +36,22 @@ Raw reports: docs/reviews/2026-12-09-docling-engine/raw/design-review-01-*.md (t
 | N12 | Nit | codebase fit | ADR-0003 extended by D3; note for close | fixed: Links |
 
 ## 2026-12-09 · approved · plan (phases 01, 02)
+
+## 2026-12-09 · impl-review · phase 01 · round 1 · passed
+Diff: 190c809da28c6e115a1bad03dfcfd559f2caeeab..53c2e380c3ee85e7769ceed2e1ca07ac1890cd55 (frozen)
+Reviewers: contract ✅ (small profile: contract lens only)
+Raw report: docs/reviews/2026-12-09-docling-engine/raw/impl-review-01-contract.md
+
+| ID | Sev | Lens | Finding | Resolution |
+| --- | --- | --- | --- | --- |
+| I1 | Nit | contract | R2: no test checks the three-extra conflicts rule | open |
+| I2 | Nit | contract | D1/R12: start-up check omits torchvision | open |
+| I3 | Nit | contract | D2: Paddle results rebuilt from lines, two result paths | open |
+| I4 | Nit | contract | D2: document_block copies scanscribe's private writer rules | open |
+| I5 | Nit | contract | 2.3: _TrackedDocumentEngine repeats _TrackedEngine's pattern | open |
+| I6 | Nit | contract | 2.2: dpi range check duplicated in both option branches | open |
+| I7 | Nit | contract | D5: _engine_for picks Docling on lang is None, not options.engine | open |
+| I8 | Nit | contract | D5: load_document_engine default set in service and OcrService | open |
+| I9 | Nit | contract | R10: watchdog during page render names a one-page batch | open |
+| I10 | Nit | contract | R1: Paddle agent-facing text re-wrapped and extended | open |
+| I11 | Nit | contract | 2.3: succeeded_pages is dead code | open |

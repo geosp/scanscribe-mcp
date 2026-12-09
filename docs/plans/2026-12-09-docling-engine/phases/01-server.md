@@ -6,7 +6,7 @@ branch: feat/14-docling-engine
 base: 190c809da28c6e115a1bad03dfcfd559f2caeeab
 delivers: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R17]
 design_review: { status: passed, rounds: 1, last: 2026-12-09 }
-impl_review: { status: none, rounds: 0, last: null }
+impl_review: { status: passed, rounds: 1, last: 2026-12-09 }
 approved: 2026-12-09
 ---
 
