@@ -357,3 +357,40 @@ async def test_instructions_and_descriptions_follow_the_engine(tmp_path: Path, e
         assert "writes only the text format" in start
         assert "<!-- page" not in result
         assert "before its next page" in cancel
+
+
+# --- implementation review round 1 (I1, I2, I6) ------------------------------------------------
+
+
+def test_the_three_extras_conflict() -> None:
+    """R2: uv refuses any two engine builds together, through one conflicts rule."""
+    import tomllib
+
+    project = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
+    rules = [{item["extra"] for item in rule} for rule in project["tool"]["uv"]["conflicts"]]
+    assert {"cpu", "gpu", "docling"} in rules
+    assert {"cpu", "gpu", "docling"} <= set(project["project"]["optional-dependencies"])
+
+
+def test_a_missing_torchvision_stops_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Every other module of the extra is "found"; only torchvision is missing.
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name, *a: None if name == "torchvision" else object()
+    )
+    service = ScanscribeMCPService(
+        AppConfig(ocr=ScanscribeMcpConfig(engine="docling")), FakeEngineFactory()
+    )
+    with pytest.raises(ValueError, match="missing: torchvision"):
+        service.check_engine_installed()
+
+
+@pytest.mark.parametrize("engine", ["paddle", "docling"])
+def test_dpi_limits_hold_on_both_engines(tmp_path: Path, engine: str) -> None:
+    folder = make_pages(tmp_path / "pages", 1)
+    with (
+        running_service(
+            FakeEngineFactory(), document_engine_factory=FakeDocumentEngineFactory(), engine=engine
+        ) as service,
+        pytest.raises(ValueError, match="dpi must be 72 to 400, got 500"),
+    ):
+        service.start_job(input_path=str(folder), dpi=500)

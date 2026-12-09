@@ -46,7 +46,7 @@ LINK_GONE_PAGE = (
 )
 
 
-DOCLING_MODULES = ("torch", "transformers", "docling_core")
+DOCLING_MODULES = ("torch", "torchvision", "transformers", "docling_core")
 """What the `docling` extra installs and scanscribe imports to load Docling."""
 
 STUCK_EXIT_CODE = 70

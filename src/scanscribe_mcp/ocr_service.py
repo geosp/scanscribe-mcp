@@ -382,8 +382,7 @@ class OcrService:
                     f"columns {columns} is not accepted on this server: its Docling engine reads "
                     "a page's columns itself; leave columns out"
                 )
-            if not config.min_dpi <= dpi <= config.max_dpi:
-                raise ValueError(f"dpi must be {config.min_dpi} to {config.max_dpi}, got {dpi}")
+            self._check_dpi(dpi)
             return OcrOptions(lang=None, dpi=dpi, columns=1, engine="docling", format=format)
         if format != "text":
             raise ValueError(
@@ -396,11 +395,16 @@ class OcrService:
             raise ValueError(
                 f"lang {lang!r} is not available; this server allows: {', '.join(config.langs)}"
             )
-        if not config.min_dpi <= dpi <= config.max_dpi:
-            raise ValueError(f"dpi must be {config.min_dpi} to {config.max_dpi}, got {dpi}")
+        self._check_dpi(dpi)
         if not 1 <= columns <= config.max_columns:
             raise ValueError(f"columns must be 1 to {config.max_columns}, got {columns}")
         return OcrOptions(lang=lang, dpi=dpi, columns=columns)
+
+    def _check_dpi(self, dpi: int) -> None:
+        if not self.config.min_dpi <= dpi <= self.config.max_dpi:
+            raise ValueError(
+                f"dpi must be {self.config.min_dpi} to {self.config.max_dpi}, got {dpi}"
+            )
 
     def check_local_paths(self, argument: str) -> None:
         """input_path and output_path only where local paths are allowed (R2)."""
@@ -541,13 +545,6 @@ class OcrService:
             detail = f": {job.error}" if job.error else ""
             raise ValueError(f"job {job_id} has no result: it is {job.state}{detail}")
         return job
-
-    def succeeded_pages(self, job_id: str) -> list[list[str]]:
-        """A Paddle job's lines per page."""
-        job = self.succeeded_job(job_id)
-        if job.pages is None:
-            raise ValueError(f"job {job_id} ran on Docling; its result is in page blocks")
-        return job.pages
 
     def page_blocks(self, job_id: str) -> list[str]:
         """Each page of a succeeded job with its page marker, in the job's format (D2)."""
@@ -881,12 +878,13 @@ class OcrService:
 
         gc.collect()  # an engine dropped after an error may only now be unreachable (D3)
         engine: OcrEngine | DocumentEngine
-        if lang is None:
+        if job.options.engine == "docling":
             document_engine = self._document_factory(self.config.device, on_device=on_device)
             self._batch_size = max(1, document_engine.batch_size)
             engine = document_engine
             logger.info("job %s: Docling engine loaded on %s", job.id, self._engine_device)
         else:
+            assert lang is not None  # a Paddle job always has one (options)
             engine = self._factory(lang, self.config.device, on_device=on_device)
             logger.info(
                 "job %s: engine loaded for lang %s on %s", job.id, lang, self._engine_device

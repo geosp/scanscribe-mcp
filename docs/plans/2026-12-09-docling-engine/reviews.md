@@ -44,14 +44,14 @@ Raw report: docs/reviews/2026-12-09-docling-engine/raw/impl-review-01-contract.m
 
 | ID | Sev | Lens | Finding | Resolution |
 | --- | --- | --- | --- | --- |
-| I1 | Nit | contract | R2: no test checks the three-extra conflicts rule | open |
-| I2 | Nit | contract | D1/R12: start-up check omits torchvision | open |
-| I3 | Nit | contract | D2: Paddle results rebuilt from lines, two result paths | open |
-| I4 | Nit | contract | D2: document_block copies scanscribe's private writer rules | open |
-| I5 | Nit | contract | 2.3: _TrackedDocumentEngine repeats _TrackedEngine's pattern | open |
-| I6 | Nit | contract | 2.2: dpi range check duplicated in both option branches | open |
-| I7 | Nit | contract | D5: _engine_for picks Docling on lang is None, not options.engine | open |
-| I8 | Nit | contract | D5: load_document_engine default set in service and OcrService | open |
-| I9 | Nit | contract | R10: watchdog during page render names a one-page batch | open |
-| I10 | Nit | contract | R1: Paddle agent-facing text re-wrapped and extended | open |
-| I11 | Nit | contract | 2.3: succeeded_pages is dead code | open |
+| I1 | Nit | contract | R2: no test checks the three-extra conflicts rule | fixed: test_the_three_extras_conflict (tests/test_docling.py) |
+| I2 | Nit | contract | D1/R12: start-up check omits torchvision | fixed: torchvision in DOCLING_MODULES (service.py); test_a_missing_torchvision_stops_the_server |
+| I3 | Nit | contract | D2: Paddle results rebuilt from lines, two result paths | contested: keeping Paddle's lines leaves Paddle results untouched (R1); both paths tested |
+| I4 | Nit | contract | D2: document_block copies scanscribe's private writer rules | accepted: the export-equality test catches drift on a scanscribe bump |
+| I5 | Nit | contract | 2.3: _TrackedDocumentEngine repeats _TrackedEngine's pattern | accepted: 8 lines; the two engines have different protocols |
+| I6 | Nit | contract | 2.2: dpi range check duplicated in both option branches | fixed: one _check_dpi (ocr_service.py), Paddle's check order kept; test_dpi_limits_hold_on_both_engines |
+| I7 | Nit | contract | D5: _engine_for picks Docling on lang is None, not options.engine | fixed: _engine_for chooses by options.engine (ocr_service.py); pinned by tests/test_docling.py |
+| I8 | Nit | contract | D5: load_document_engine default set in service and OcrService | accepted: the service is OcrService's only production caller |
+| I9 | Nit | contract | R10: watchdog during page render names a one-page batch | accepted: the message is still roughly right while the next page renders |
+| I10 | Nit | contract | R1: Paddle agent-facing text re-wrapped and extended | contested: R1 covers tools, results and errors; task 3.1 asked for engine-aware text |
+| I11 | Nit | contract | 2.3: succeeded_pages is dead code | fixed: succeeded_pages removed (ocr_service.py) |
