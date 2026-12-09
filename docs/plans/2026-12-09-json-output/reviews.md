@@ -27,17 +27,17 @@ Raw report: docs/reviews/2026-12-09-json-output/raw/impl-review-01-contract.md
 
 | ID | Sev | Lens | Finding | Resolution |
 | --- | --- | --- | --- | --- |
-| I1 | Major | contract | R11: get_ocr_result with output_path on a JSON job doesn't name the schema | open |
-| I2 | Nit | contract | R9/R11: no tool test reaches the range-too-long and cut-range JSON replies | open |
-| I3 | Nit | contract | R8: output_path tested at service level only, not through the tool | open |
-| I4 | Nit | contract | R10: "the wheel holds the schema" has no test or recorded output | open |
-| I5 | Nit | contract | D1 names Job.header; code uses Job.json_header | open |
-| I6 | Nit | contract | D2/D3: _json_result copies the text path's range check and message | open |
-| I7 | Nit | contract | D2: whole_text and _save_result each branch on format | open |
-| I8 | Nit | contract | D4: schema $id not checked against SCHEMA_URI; URI literal repeated in descriptions | open |
-| I9 | Nit | contract | 2.2/2.3: exported() in test_json duplicates test_docling's | open |
-| I10 | Nit | contract | 2.1: R1/R2 tests in test_json.py, not test_docling.py as the task says | open |
-| I11 | Nit | contract | Phases table still says 0/11 | open |
-| I12 | Nit | contract | 1.2: uv.lock marker rewrites beyond jsonschema; unsure which uv wrote them | open |
-| I13 | Nit | contract | notes.md says rows null when empty; scanscribe writes [] for rows=() | open |
-| I14 | Nit | contract | R7/R9: HTTP tests skip uploads via local_paths; uploads only in the manual check | open |
+| I1 | Major | contract | R11: get_ocr_result with output_path on a JSON job doesn't name the schema | fixed: test_output_path_through_the_tool_writes_and_names_the_schema (tests/test_json.py); schema_fields (get_ocr_result/tool.py) |
+| I2 | Nit | contract | R9/R11: no tool test reaches the range-too-long and cut-range JSON replies | fixed: cut_range and range_too_long in test_every_json_reply_names_the_schema_and_has_the_url |
+| I3 | Nit | contract | R8: output_path tested at service level only, not through the tool | fixed: test_output_path_through_the_tool_writes_and_names_the_schema |
+| I4 | Nit | contract | R10: "the wheel holds the schema" has no test or recorded output | contested: the wheel built in this session lists scanscribe_mcp/schemas/document-v1.json, and the image served the resource in the manual check (docs/demos/2026-12-09-docling-json) |
+| I5 | Nit | contract | D1 names Job.header; code uses Job.json_header | fixed: plan decision log |
+| I6 | Nit | contract | D2/D3: _json_result copies the text path's range check and message | fixed: page_range (ocr_service.py); test_a_json_range_out_of_range_is_refused_as_for_text |
+| I7 | Nit | contract | D2: whole_text and _save_result each branch on format | accepted: follows the existing per-format pattern; R7's test (download == whole_text) catches drift |
+| I8 | Nit | contract | D4: schema $id not checked against SCHEMA_URI; URI literal repeated in descriptions | fixed: $id == SCHEMA_URI asserted in test_a_docling_server_serves_the_schema; the description strings are guarded by test_descriptions_name_json_and_its_schema_on_docling |
+| I9 | Nit | contract | 2.2/2.3: exported() in test_json duplicates test_docling's | fixed: exported(factory, format) in tests/service_helpers.py |
+| I10 | Nit | contract | 2.1: R1/R2 tests in test_json.py, not test_docling.py as the task says | accepted: the JSON tests sit together in tests/test_json.py |
+| I11 | Nit | contract | Phases table still says 0/11 | fixed: Phases table refreshed at done |
+| I12 | Nit | contract | 1.2: uv.lock marker rewrites beyond jsonschema; unsure which uv wrote them | contested: relocked with uv 0.13.5 (CI's version); 0.13.5 `uv lock --check` and `uv sync --locked` from a clean clone passed; no package version changed |
+| I13 | Nit | contract | notes.md says rows null when empty; scanscribe writes [] for rows=() | fixed: notes.md#sources |
+| I14 | Nit | contract | R7/R9: HTTP tests skip uploads via local_paths; uploads only in the manual check | accepted: storage doesn't depend on the input kind; the manual check ran an upload into a JSON job |

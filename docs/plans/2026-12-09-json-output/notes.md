@@ -8,7 +8,8 @@ Checked against the installed scanscribe `v0.3.0` (`.venv/.../scanscribe/output.
   with `json.dumps(document, ensure_ascii=False, indent=1) + "\n"`.
 - Each page is `{number, truncated, decode_error, blocks}`; each block is
   `{page, order, kind, text, level, rows, bbox}`, where `level`, `rows` and `bbox` are `null` when
-  empty, `rows` is a list of string lists and `bbox` is `[left, top, right, bottom]` fractions.
+  unset, `rows` is a list of string lists (`[]` for a table with no rows) and `bbox` is
+  `[left, top, right, bottom]` fractions.
 - The page number is `page.number`, not renumbered, so a one-page export keeps the real number.
 - `SCHEMA_VERSION` lives in `scanscribe.output` and isn't in `__all__`; `BlockKind`,
   `DocumentResult`, `PageResult`, `Block`, `BBox` and `export_document` are.

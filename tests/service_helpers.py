@@ -7,7 +7,9 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
+import scanscribe
 from fastmcp import Client
+from scanscribe import DocumentResult
 
 from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
 from scanscribe_mcp.jobs import FINAL_STATES, Job, JobState, Step
@@ -50,6 +52,13 @@ def docling(factory: FakeDocumentEngineFactory | None = None, **kwargs: Any) -> 
         engine="docling",
         **kwargs,
     )
+
+
+def exported(factory: FakeDocumentEngineFactory, format: str) -> str:
+    """What scanscribe itself writes for the pages the fake engines read."""
+    pages = tuple(page for engine in factory.engines for page in engine.results)
+    result = DocumentResult("fake-docling", "fake-revision", pages)
+    return scanscribe.export_document(result, format)
 
 
 def wait_for(service: OcrService, job_id: str, timeout: float = 10.0) -> Job:

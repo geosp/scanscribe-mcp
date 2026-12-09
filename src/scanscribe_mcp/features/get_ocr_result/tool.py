@@ -9,6 +9,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
+from ...jobs import Job
 from ...ocr_service import SCHEMA_URI, OcrService
 from ...results import flagged_lines, flagged_pages, reply, tool_errors
 
@@ -29,6 +30,16 @@ DESCRIPTIONS = {
     "schema field, scanscribe://schemas/document-v1.json. truncated_pages lists pages cut off "
     "at the model's output limit, unreadable_pages pages left empty.",
 }
+
+
+def schema_fields(job: Job) -> tuple[dict[str, str], list[str]]:
+    """On a JSON job, the `schema` field and the line naming it, for every reply (JSON plan D4,
+    R11); nothing otherwise."""
+    if job.options.format != "json":
+        return {}, []
+    return {"schema": SCHEMA_URI}, [
+        f"The JSON follows the schema in the MCP resource {SCHEMA_URI}."
+    ]
 
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
@@ -59,14 +70,21 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             with tool_errors("get_ocr_result"):
                 path, chars = ocr.write_result(job_id, output_path)
                 total = len(ocr.page_blocks(job_id))
-                flagged = flagged_pages(ocr.get_job(job_id))
+                job = ocr.get_job(job_id)
+                flagged = flagged_pages(job)
+            schema_field, schema = schema_fields(job)
             return reply(
-                [f"Wrote {total} pages ({chars} characters) to {path}.", *flagged_lines(flagged)],
+                [
+                    f"Wrote {total} pages ({chars} characters) to {path}.",
+                    *schema,
+                    *flagged_lines(flagged),
+                ],
                 {
                     "job_id": job_id,
                     "output_path": str(path),
                     "pages": total,
                     "chars": chars,
+                    **schema_field,
                     **flagged,
                 },
             )
@@ -76,7 +94,7 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             job = ocr.get_job(job_id)
             flagged = flagged_pages(job)
         limit = ocr.config.max_inline_chars
-        is_json = job.options.format == "json"
+        schema_field, schema = schema_fields(job)
         structured: dict[str, Any] = {
             "job_id": job_id,
             "pages": result.total_pages,
@@ -86,13 +104,9 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             "inline": result.text is not None,
             # The text itself, for clients that show the model only structured content.
             "text": result.text,
+            **schema_field,
             **flagged,
         }
-        schema: list[str] = []
-        if is_json:
-            # The schema every JSON reply follows (JSON plan D4, R11).
-            structured["schema"] = SCHEMA_URI
-            schema = [f"The JSON follows the schema in the MCP resource {SCHEMA_URI}."]
         ways = ["ask for page ranges with first_page and last_page"]
         download: list[str] = []
         if document is not None:

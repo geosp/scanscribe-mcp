@@ -251,3 +251,5 @@ their retention ends.
 | 01 | JSON results and their schema | in-progress | 0/11 |
 
 ## Decision log
+
+- 2026-12-09 · D1 changed: the job's header field is `Job.json_header`, not `Job.header`, so its name says which format it belongs to (implementation review I5).

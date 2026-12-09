@@ -28,7 +28,7 @@ from scanscribe_mcp.ocr_service import (
 
 from .fakes import FakeDocumentEngineFactory, make_pages
 from .http_helpers import http_server
-from .service_helpers import docling, running_service, stdio_client, wait_for
+from .service_helpers import docling, exported, running_service, stdio_client, wait_for
 
 SCHEMA = json.loads(SCHEMA_FILE.read_text())
 
@@ -85,6 +85,7 @@ async def test_a_docling_server_serves_the_schema() -> None:
     assert listed[SCHEMA_URI].mime_type == "application/schema+json"
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
     assert schema["properties"]["schema_version"] == {"const": 1}
+    assert schema["$id"] == SCHEMA_URI  # I8: the schema names itself as the server serves it
 
 
 async def test_a_paddle_server_has_no_schema() -> None:
@@ -125,14 +126,6 @@ def json_job(service: OcrService, folder: Path) -> str:
     return job.id
 
 
-def exported(factory: FakeDocumentEngineFactory) -> str:
-    """What scanscribe itself writes for the pages the fake engines read."""
-    pages = tuple(page for engine in factory.engines for page in engine.results)
-    return scanscribe.export_document(
-        DocumentResult("fake-docling", "fake-revision", pages), "json"
-    )
-
-
 def page_numbers(document: dict[str, Any]) -> list[int]:
     return [page["number"] for page in document["pages"]]
 
@@ -160,7 +153,7 @@ def test_the_whole_result_equals_scanscribes_export(tmp_path: Path) -> None:
         job_id = json_job(service, folder)
         whole = service.whole_text(job_id)
         reply = service.result(job_id)
-    assert whole == exported(factory)
+    assert whole == exported(factory, "json")
     assert reply.text == whole and reply.next_first_page is None
     assert page_numbers(validate(whole, SCHEMA)) == [1, 2, 3, 4, 5, 6]
 
@@ -284,10 +277,16 @@ async def test_every_json_reply_names_the_schema_and_has_the_url(tmp_path: Path)
         two_pages = ranged["text"] if ranged else ""
         ocr.config = ocr.config.model_copy(update={"max_inline_chars": len(two_pages) + 1})
         cut = (await call("get_ocr_result", {"job_id": job_id})).structured_content
+        cut_range = (
+            await call("get_ocr_result", {"job_id": job_id, "first_page": 2, "last_page": 4})
+        ).structured_content
         ocr.config = ocr.config.model_copy(update={"max_inline_chars": 100})
         too_long = (await call("get_ocr_result", {"job_id": job_id})).structured_content
+        range_too_long = (
+            await call("get_ocr_result", {"job_id": job_id, "first_page": 2, "last_page": 3})
+        ).structured_content
 
-    for reply in (whole, ranged, cut, too_long):
+    for reply in (whole, ranged, cut, cut_range, too_long, range_too_long):
         assert reply is not None
         assert reply["schema"] == SCHEMA_URI and SCHEMA_URI in reply["message"]
         assert reply["url"].endswith(url)
@@ -304,6 +303,13 @@ async def test_every_json_reply_names_the_schema_and_has_the_url(tmp_path: Path)
     assert too_long["text"] is None and too_long["next_first_page"] is None
     assert "no text is returned" in too_long["message"]
     assert "page ranges" in too_long["message"] and "download it" in too_long["message"]
+
+    # I2: the two range replies no other test reaches.
+    assert cut_range is not None and range_too_long is not None
+    assert page_numbers(validate(cut_range["text"], SCHEMA)) == [2, 3]
+    assert "continue with first_page=4" in cut_range["message"]
+    assert range_too_long["text"] is None and range_too_long["next_first_page"] == 2
+    assert "Page 2 alone is longer" in range_too_long["message"]
 
 
 async def test_text_and_markdown_replies_have_no_schema(tmp_path: Path) -> None:
@@ -340,3 +346,37 @@ async def test_descriptions_name_json_and_its_schema_on_docling(engine: str) -> 
             assert SCHEMA_URI not in text
     if engine == "paddle":
         assert "json" not in detailed["result"].lower()
+
+
+# --- implementation review round 1 (I1-I3, I8) ---------------------------------------------
+
+
+async def test_output_path_through_the_tool_writes_and_names_the_schema(tmp_path: Path) -> None:
+    """I1, I3: R8 and R11 on the output_path reply, through a real client."""
+    folder = make_pages(tmp_path / "pages", 3)
+    out = tmp_path / "out.json"
+    async with stdio_client(FakeDocumentEngineFactory(), engine="docling") as client:
+        started = await client.call_tool(
+            "start_ocr_job", {"input_path": str(folder), "format": "json"}
+        )
+        assert started.structured_content is not None
+        job_id = started.structured_content["job_id"]
+        await client.call_tool("get_ocr_job", {"job_id": job_id, "wait_s": 10})
+        whole = await client.call_tool("get_ocr_result", {"job_id": job_id})
+        wrote = await client.call_tool(
+            "get_ocr_result", {"job_id": job_id, "output_path": str(out)}
+        )
+    assert whole.structured_content is not None and wrote.structured_content is not None
+    assert out.read_text() == whole.structured_content["text"]
+    assert page_numbers(validate(out.read_text(), SCHEMA)) == [1, 2, 3]
+    assert wrote.structured_content["schema"] == SCHEMA_URI
+    assert SCHEMA_URI in wrote.structured_content["message"]
+
+
+def test_a_json_range_out_of_range_is_refused_as_for_text(tmp_path: Path) -> None:
+    """I6: JSON ranges share the text path's check."""
+    folder = make_pages(tmp_path / "pages", 3)
+    with docling() as service:
+        job_id = json_job(service, folder)
+        with pytest.raises(ValueError, match="pages 2 to 5 are out of range; the result has 3"):
+            service.result(job_id, 2, 5)

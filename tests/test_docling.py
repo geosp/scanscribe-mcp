@@ -14,10 +14,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import scanscribe
 from fastmcp.exceptions import ToolError
 from pydantic import ValidationError
-from scanscribe import DocumentResult, InputError
+from scanscribe import InputError
 
 from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
 from scanscribe_mcp.jobs import JobState, Step
@@ -28,14 +27,7 @@ from scanscribe_mcp.service import ScanscribeMCPService
 
 from .fakes import FakeClock, FakeDocumentEngineFactory, FakeEngineFactory, make_pages
 from .http_helpers import http_server
-from .service_helpers import docling, running_service, stdio_client, wait_for, wait_until
-
-
-def exported(factory: FakeDocumentEngineFactory, format: str) -> str:
-    """What scanscribe itself writes for the pages the fake engines read."""
-    pages = tuple(page for engine in factory.engines for page in engine.results)
-    result = DocumentResult("fake-docling", "fake-revision", pages)
-    return scanscribe.export_document(result, format)
+from .service_helpers import docling, exported, running_service, stdio_client, wait_for, wait_until
 
 
 def succeed(service: OcrService, folder: Path, **options: Any) -> str:

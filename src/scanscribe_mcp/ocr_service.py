@@ -140,6 +140,16 @@ def document_block(page: PageResult, format: str) -> str:
     return page_block(page.number, lines)
 
 
+def page_range(first_page: int | None, last_page: int | None, total: int) -> tuple[int, int]:
+    """The pages a range asks for, defaulting to the first and last; ValueError when out of
+    range (R13). Text and JSON ranges share it (JSON plan D3)."""
+    first = 1 if first_page is None else first_page
+    last = total if last_page is None else last_page
+    if not 1 <= first <= last <= total:
+        raise ValueError(f"pages {first} to {last} are out of range; the result has {total} pages")
+    return first, last
+
+
 def join_blocks(blocks: list[str], format: str) -> str:
     """The whole result from its page blocks; Markdown ends with a newline, as scanscribe's."""
     text = "\n\n".join(blocks)
@@ -643,12 +653,7 @@ class OcrService:
                 next_first_page=None,
                 chars=len(text),
             )
-        first = 1 if first_page is None else first_page
-        last = total if last_page is None else last_page
-        if not 1 <= first <= last <= total:
-            raise ValueError(
-                f"pages {first} to {last} are out of range; the result has {total} pages"
-            )
+        first, last = page_range(first_page, last_page, total)
         blocks: list[str] = []
         length = 0
         number = first
@@ -681,12 +686,7 @@ class OcrService:
         `chars`; a range gives the length returned."""
         total = len(pages)
         whole = first_page is None and last_page is None
-        first = 1 if first_page is None else first_page
-        last = total if last_page is None else last_page
-        if not whole and not 1 <= first <= last <= total:
-            raise ValueError(
-                f"pages {first} to {last} are out of range; the result has {total} pages"
-            )
+        first, last = (1, total) if whole else page_range(first_page, last_page, total)
         chosen = pages[first - 1 : last]
         count = json_fit(header, chosen, self.config.max_inline_chars)
         text = json_document(header, chosen[:count]) if count or not chosen else None
