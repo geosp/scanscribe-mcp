@@ -58,3 +58,22 @@ Raw report: docs/reviews/2026-12-09-docling-engine/raw/impl-review-01-contract.m
 
 ## 2026-12-09 · done · phase 01
 Verification: every AGENTS.md check from a clean clone of 999336b (302 tests passed); CI green on PR #15 at 999336b. No manual check in this phase: the real engine on a GPU is phase 02 (R16).
+
+## 2026-12-09 · impl-review · phase 02 · round 1 · changes-requested
+Diff: 3effbed26bd47c0bce233f803dbaec034b482fd6..cfbca8418bc24132312d1df53340adb105602f75 (frozen)
+Reviewers: contract ✅ (small profile: contract lens only)
+Raw report: docs/reviews/2026-12-09-docling-engine/raw/impl-review-02-contract.md
+
+| ID | Sev | Lens | Finding | Resolution |
+| --- | --- | --- | --- | --- |
+| J1 | Major | contract | R15/2.1: README says set `HF_HUB_OFFLINE=1` in `.env` "and restart"; `docker compose restart` keeps the old environment, so the container stays online | open |
+| J2 | Nit | contract | D3/1.1: `/cache/huggingface` test also matches the Dockerfile comment; deleting the `mkdir` passes | open |
+| J3 | Nit | contract | 2.1: README settings list, `models` volume row, "fixed in the image" line and docker-compose.yml volume comment still Paddle-only | open |
+| J4 | Nit | contract | 2.1: README gives CUDA 13.2, not a minimum driver number (Risks says "README states the minimum") | open |
+| J5 | Nit | contract | 2.1: weight removal run only with `--dry-run` | open |
+| J6 | Nit | contract | R15/2.2: no job downloaded the weights itself; the pre-fetch did | open |
+| J7 | Nit | contract | R15: demo says "no network allowed"; only `HF_HUB_OFFLINE=1` was set | open |
+| J8 | Nit | contract | 2.2: demo says image inputs unchanged since fc41bfc; README.md (copied into the image) changed in 2957bc9 | open |
+| J9 | Nit | contract | 2.2: demo folder `-docling-gpu-check` vs task's `-docling-gpu` | open |
+| J10 | Nit | contract | plan.md phase table shows 02 at 0/4 tasks | open |
+| J11 | Nit | contract | 2.2: demo check_client.py repeats the earlier demo's flow; upload doesn't raise on failure | open |
