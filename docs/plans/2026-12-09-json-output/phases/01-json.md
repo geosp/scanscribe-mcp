@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: JSON results and their schema
-status: impl-reviewed
+status: done
 branch: feat/16-json-output
 base: a1f2bd2ce730b319c1e4f290426e0a9b607fe246
 delivers: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14]

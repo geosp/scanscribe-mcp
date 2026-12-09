@@ -1,6 +1,6 @@
 ---
 title: JSON output with its schema for Docling jobs
-status: in-progress
+status: implemented
 created: 2026-12-09
 updated: 2026-12-09
 design_review: { status: passed, rounds: 1, last: 2026-12-09 }
@@ -248,7 +248,7 @@ their retention ends.
 
 | Phase | Title | Status | Tasks |
 | --- | --- | --- | --- |
-| 01 | JSON results and their schema | in-progress | 0/11 |
+| 01 | JSON results and their schema | done | 11/11 |
 
 ## Decision log
 

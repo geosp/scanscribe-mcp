@@ -41,3 +41,6 @@ Raw report: docs/reviews/2026-12-09-json-output/raw/impl-review-01-contract.md
 | I12 | Nit | contract | 1.2: uv.lock marker rewrites beyond jsonschema; unsure which uv wrote them | contested: relocked with uv 0.13.5 (CI's version); 0.13.5 `uv lock --check` and `uv sync --locked` from a clean clone passed; no package version changed |
 | I13 | Nit | contract | notes.md says rows null when empty; scanscribe writes [] for rows=() | fixed: notes.md#sources |
 | I14 | Nit | contract | R7/R9: HTTP tests skip uploads via local_paths; uploads only in the manual check | accepted: storage doesn't depend on the input kind; the manual check ran an upload into a JSON job |
+
+## 2026-12-09 · done · phase 01
+Verification: every AGENTS.md check from a clean clone of 5cd51ab (326 tests passed). Manual check on the GPU at 5cd51ab, after the review fixes: docs/demos/2026-12-09-docling-json/README.md. CI runs when the PR opens.
