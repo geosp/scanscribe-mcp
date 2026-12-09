@@ -66,7 +66,7 @@ scanscribe's engine swaps the process-wide `sys.stdout` while it runs, and pdfiu
 
 ## A job, step by step
 
-1. **`start_ocr_job`** checks that exactly one input was given, that local paths are allowed, and that `lang`, `dpi`, `columns` and `format` are within the configured limits. A Paddle server takes only the `text` format; a Docling server refuses `lang` and `columns` above 1. It checks that `input_path` exists. For a folder, it counts the page images and refuses more than `MAX_PAGES`. It also refuses the job if the queue is full or the server is stuck. Then the job is `queued`.
+1. **`start_ocr_job`** checks that exactly one input was given, that local paths are allowed, and that `lang`, `dpi`, `columns` and `format` are within the configured limits. A Paddle server takes only the `text` format; a Docling server also takes `markdown` and `json`, and refuses `lang` and `columns` above 1. It checks that `input_path` exists. For a folder, it counts the page images and refuses more than `MAX_PAGES`. It also refuses the job if the queue is full or the server is stuck. Then the job is `queued`.
 2. **The worker** takes the next queued job, skipping cancelled and expired ones, and marks it `running`. Everything below runs inside `redirect_stdout(sys.stderr)` and a catch-all.
 3. **`checking pages`:**
    - For a PDF, the worker reads every page's size and refuses a page larger than `MAX_PAGE_PIXELS` at the job's dpi, before anything is rendered.
@@ -74,7 +74,7 @@ scanscribe's engine swaps the process-wide `sys.stdout` while it runs, and pdfiu
    - A source with more than `MAX_PAGES` pages fails here, so a refused input never loads the engine.
 4. **`loading engine`:** the engine is reused, or loaded through the factory, which reports the device.
 5. **`recognizing`:** `scanscribe.ocr_source` calls `on_page(n, total)` before each page. The worker records the page and its start time there, and raises to stop when the job was cancelled. On Docling, `scanscribe.extract_source` calls `on_page` as each page joins a batch of up to 4, then reads the batch, so the same code times and cancels a batch.
-6. **The end:** a Paddle job keeps its lines per page, and `get_ocr_result` formats them as scanscribe's `format_pages` does. A Docling job keeps each page rendered with its page marker in the job's format, exactly as `scanscribe.export_document` writes it, and the pages Docling flagged as truncated or unreadable.
+6. **The end:** a Paddle job keeps its lines per page, and `get_ocr_result` formats them as scanscribe's `format_pages` does. A Docling job keeps each page rendered with its page marker in the job's format, exactly as `scanscribe.export_document` writes it, and the pages Docling flagged as truncated or unreadable. A JSON job keeps each page's object, exported alone through `export_document` on a one-page result, and the header the writer put around it (`schema_version`, `engine`, `model_revision`). Whole results, page ranges, `output_path` and the stored `ocr-<id>.json` all wrap the pages they hold in that header, written as scanscribe writes JSON, so the whole result equals its export. A JSON reply over `MAX_INLINE_CHARS` is cut after the last page that fits, even for a whole result, and names the next `first_page`. A Docling server serves the JSON Schema of these documents as the MCP resource `scanscribe://schemas/document-v1.json`, and `get_ocr_result` names it on JSON jobs; a test validates scanscribe's own export of every block kind against it.
    - An error from scanscribe fails the job with its message, after the input's server path is replaced by the caller's own name for it.
    - Any other error fails it with `OCR failed (<error class>)`.
    - Either way, the worker goes on to the next job.
@@ -160,7 +160,7 @@ Over HTTP the threat is an untrusted client or uploader, and uploaded files buil
 | Too many pages or jobs | `MAX_PAGES` at start and after the pre-check; `MAX_QUEUED`; `UPLOAD_LINK_MAX_ACTIVE` |
 | A page that hangs the engine | The watchdog fails the job and the process exits, so its supervisor restarts it |
 | Guessing download URLs | Random uuid4 ids; the file name must match too |
-| Markdown results carrying markup into a browser | Results download as attachments (`text/markdown` or `text/plain`), never rendered inline; `format` takes only `text` or `markdown` |
+| Markdown results carrying markup into a browser | Results download as attachments (`text/markdown`, `text/plain` or `application/json`), never rendered inline; `format` takes only `text`, `markdown` or `json`. Uploaded `.json` files also download as `application/json`, still as attachments |
 | Server paths, book text or tokens leaking through errors and logs | Errors name the caller's own files; every server folder is scrubbed; logs carry ids, kinds, sizes, counts and error classes; uvicorn's access log is off |
 | Two servers sharing `WORK_DIR` and deleting each other's job folders | The `flock` on `WORK_DIR` |
 

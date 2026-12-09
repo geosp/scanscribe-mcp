@@ -70,11 +70,14 @@ ENGINE_TEXT = {
     "docling": {
         "output": "with the Granite Docling model, which reads whole pages, columns included,\n"
         "into page-marked text (each page starts with `--- Page N ---`) or Markdown\n"
-        "(each page starts with `<!-- page N -->`). A finished job lists truncated_pages\n"
+        "(each page starts with `<!-- page N -->`), or JSON: every block with its kind,\n"
+        "reading order, table rows and bounding box, following the schema in the MCP resource\n"
+        "scanscribe://schemas/document-v1.json. A finished job lists truncated_pages\n"
         "(cut off at the model's output limit) and unreadable_pages (left empty); check\n"
         "those pages in the source.",
-        "options": "Optional: dpi (higher for small print), format (text, or markdown for\n"
-        "   headings, lists and tables). Leave out lang and columns: Docling needs neither.",
+        "options": "Optional: dpi (higher for small print), format (text, markdown for\n"
+        "   headings, lists and tables, or json to tell running heads, page numbers and\n"
+        "   footnotes from the body). Leave out lang and columns: Docling needs neither.",
         "cancel": "cancel_ocr_job(job_id) stops a job after the batch of up to 4 pages being read.",
     },
 }

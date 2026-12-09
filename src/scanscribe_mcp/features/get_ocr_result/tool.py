@@ -21,9 +21,13 @@ at a page boundary, and the reply names the next first_page."""
 DESCRIPTIONS = {
     "paddle": "Get a succeeded job's page-marked text\n\nEach page starts with a "
     "`--- Page N ---` line. " + RANGES,
-    "docling": "Get a succeeded job's text or Markdown\n\nIn text each page starts with a "
-    "`--- Page N ---` line, in Markdown with `<!-- page N -->`. " + RANGES + " truncated_pages "
-    "lists pages cut off at the model's output limit, unreadable_pages pages left empty.",
+    "docling": "Get a succeeded job's text, Markdown or JSON\n\nIn text each page starts with "
+    "a `--- Page N ---` line, in Markdown with `<!-- page N -->`. " + RANGES + " JSON always "
+    "comes back as one document, {schema_version, engine, model_revision, pages}, holding the "
+    "pages returned: a whole result too long to fit is cut after the last page that fits, and "
+    "the reply names the next first_page. Its schema is the MCP resource named in the reply's "
+    "schema field, scanscribe://schemas/document-v1.json. truncated_pages lists pages cut off "
+    "at the model's output limit, unreadable_pages pages left empty.",
 }
 
 

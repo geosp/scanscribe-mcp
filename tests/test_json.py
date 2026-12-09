@@ -320,3 +320,23 @@ async def test_text_and_markdown_replies_have_no_schema(tmp_path: Path) -> None:
             assert reply.structured_content is not None
             assert "schema" not in reply.structured_content
             assert "scanscribe://" not in reply.structured_content["message"]
+
+
+# --- agent-facing text (task 3.1; R14) -----------------------------------------------------
+
+
+@pytest.mark.parametrize("engine", ["paddle", "docling"])
+async def test_descriptions_name_json_and_its_schema_on_docling(engine: str) -> None:
+    async with stdio_client(FakeDocumentEngineFactory(), engine=engine) as client:
+        detailed = (await client.call_tool("get_instructions", {})).structured_content
+        search = await client.call_tool("search_tools", {"query": "ocr job result"})
+    assert detailed is not None and search.structured_content is not None
+    tools = {hit["name"]: str(hit) for hit in search.structured_content["result"]}
+    texts = [detailed["result"], tools["start_ocr_job"], tools["get_ocr_result"]]
+    for text in texts:
+        if engine == "docling":
+            assert "json" in text.lower() and SCHEMA_URI in text
+        else:  # `format`'s shared description names json "on a Docling server"; nothing more
+            assert SCHEMA_URI not in text
+    if engine == "paddle":
+        assert "json" not in detailed["result"].lower()
