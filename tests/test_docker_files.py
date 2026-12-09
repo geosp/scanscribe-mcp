@@ -37,11 +37,15 @@ def image_env() -> dict[str, str]:
     return env
 
 
-def compose_config(**env: str) -> dict[str, Any]:
-    """`docker compose config` as the service sees it, with `env` as the only settings."""
-    clean = {k: v for k, v in os.environ.items() if not k.startswith(("SCANSCRIBE_MCP_", "MCP_"))}
+def compose_config(*files: str, **env: str) -> dict[str, Any]:
+    """`docker compose config` as the service sees it, with `env` as the only settings, for
+    docker-compose.yml and any override `files`."""
+    clean = {
+        k: v for k, v in os.environ.items() if not k.startswith(("SCANSCRIBE_MCP_", "MCP_", "HF_"))
+    }
+    chosen = [arg for name in ("docker-compose.yml", *files) for arg in ("-f", name)]
     done = subprocess.run(
-        ["docker", "compose", "--env-file", os.devnull, "config", "--format", "json"],
+        ["docker", "compose", *chosen, "--env-file", os.devnull, "config", "--format", "json"],
         cwd=ROOT,
         env={**clean, "SCANSCRIBE_MCP_TOKEN": "not-a-secret", **env},
         capture_output=True,
@@ -154,3 +158,24 @@ def test_the_build_context_is_an_allow_list() -> None:
     assert sorted(lines[1:]) == ["!README.md", "!pyproject.toml", "!src/", "!uv.lock"]
     copied = re.findall(r"^COPY (?!--from)(.+) \S+$", DOCKERFILE, re.M)
     assert sorted(" ".join(copied).split()) == ["README.md", "pyproject.toml", "src/", "uv.lock"]
+
+
+@needs_docker
+def test_the_docling_override_builds_and_runs_docling() -> None:
+    """Docling plan D3, R14: the override builds the docling extra, runs the Docling engine and
+    keeps its weights on the models volume; everything else is the Paddle service's."""
+    docling = compose_config("docker-compose.docling.yml")
+    assert docling["build"]["args"] == {"EXTRA": "docling"}
+    assert docling["image"] == "scanscribe-mcp:docling"
+    environment = docling["environment"]
+    assert environment["SCANSCRIBE_MCP_ENGINE"] == "docling"
+    assert environment["HF_HOME"] == "/cache/huggingface"
+    assert environment.get("HF_HUB_OFFLINE") is None  # passed only when set
+    assert environment["SCANSCRIBE_MCP_DEVICE"] == "gpu:0"  # Docling takes gpu:N too
+    volumes = {volume["target"]: volume["source"] for volume in docling["volumes"]}
+    assert volumes["/cache"] == "models" and volumes["/data"] == "documents"
+    offline = compose_config("docker-compose.docling.yml", HF_HUB_OFFLINE="1")
+    assert offline["environment"]["HF_HUB_OFFLINE"] == "1"
+    paddle = compose_config()
+    assert "SCANSCRIBE_MCP_ENGINE" not in paddle["environment"]
+    assert paddle["image"] == "scanscribe-mcp:latest"
