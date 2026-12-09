@@ -1,0 +1,43 @@
+---
+phase: 1
+title: JSON results and their schema
+status: draft
+branch: null
+base: null
+delivers: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14]
+design_review: { status: none, rounds: 0, last: null }
+impl_review: { status: none, rounds: 0, last: null }
+approved: null
+---
+
+# Phase 01 · JSON results and their schema
+
+## Goal
+
+A Docling job with `format=json` returns, stores and writes valid wrapped documents; the server
+serves the schema that a test pins to scanscribe's real export; text, Markdown and Paddle results
+are unchanged; a manual check on the GPU validates two real results against the served schema.
+
+## Tasks
+
+### 1. Keeping and returning JSON
+
+- [ ] 1.1 Add `json` to the formats a Docling job accepts; Paddle's refusal covers it (R1, R2). Verify: tests for both servers in `tests/test_docling.py`.
+- [ ] 1.2 In the worker, export each page alone and keep its page object and the header on the job (D1). Verify: a fake-engine test that the whole result equals `export_document(result, "json")` (R3).
+- [ ] 1.3 Build whole results, ranges and cut replies as wrapped documents through one serializer (D2, D3). Verify: tests for R4, R5 and both R6 scenarios, each reply parsed and validated against the schema.
+- [ ] 1.4 Store JSON results as `ocr-<id>.json` with `application/json` in `MIME_TYPES`, and write them through `output_path` (R7, R8). Verify: an HTTP download test and a stdio `output_path` test.
+
+### 2. The schema
+
+- [ ] 2.1 Add `schemas/document-v1.json` and serve it as the schema resource on Docling servers only (D4, R10). Verify: a `fastmcp.Client` test reads it on Docling and finds no such resource on Paddle; the built wheel holds the file.
+- [ ] 2.2 Declare `jsonschema` as a dev dependency and relock with uv 0.13.5; add the pin test (D5, R12). Verify: the test passes, and fails when a kind is removed from the schema's enum.
+- [ ] 2.3 Add `schema` and the download URL to every JSON `get_ocr_result` reply, and name the schema in its text (D3, D6, R9, R11). Verify: tests over HTTP for whole, range and cut replies.
+
+### 3. Docs and checks
+
+- [ ] 3.1 Describe `format=json` and the schema resource in the tool descriptions, server instructions, README, `docs/ARCHITECTURE.md` (including the attachments row) and a decision-log line for the new interface names (R14). Verify: a test that the Docling tool descriptions name `json` and the resource.
+- [ ] 3.2 Run every AGENTS.md check from a clean checkout; existing text, Markdown and Paddle tests pass with no edits to their expectations (R13). Verify: the commands' output.
+
+### 4. Manual check
+
+- [ ] 4.1 Rebuild the Docling image with `docker-compose.docling.yml`, run one whole JSON job and one page-range request on pages from `docs/demos/2026-12-09-docling-gpu-check/make_pages.py`, validate both against the schema read from the server, and record it in `docs/demos/<date>-docling-json/README.md`. No book material. Verify: the record shows both validations passing.
