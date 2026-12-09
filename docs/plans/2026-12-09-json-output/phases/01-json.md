@@ -36,7 +36,7 @@ are unchanged; a manual check on the GPU validates two real results against the 
 ### 3. Docs and checks
 
 - [x] 3.1 Describe `format=json` and the schema resource in the tool descriptions, server instructions, README, `docs/ARCHITECTURE.md` (including the attachments row) and a decision-log line for the new interface names; the ARCHITECTURE row notes that uploaded `.json` files now also download as `application/json` (R14). Verify: a test that the Docling tool descriptions name `json` and the resource.
-- [ ] 3.2 Run every AGENTS.md check from a clean checkout; existing text, Markdown and Paddle tests pass with no edits to their expectations (R13). Verify: the commands' output.
+- [x] 3.2 Run every AGENTS.md check from a clean checkout; existing text, Markdown and Paddle tests pass with no edits to their expectations (R13). Verify: the commands' output.
 
 ### 4. Manual check
 
