@@ -37,15 +37,15 @@ def image_env() -> dict[str, str]:
     return env
 
 
-def compose_config(*files: str, **env: str) -> dict[str, Any]:
-    """`docker compose config` as the service sees it, with `env` as the only settings, for
-    docker-compose.yml and any override `files`."""
+def compose_config(*files: str, env_file: str = os.devnull, **env: str) -> dict[str, Any]:
+    """`docker compose config` as the service sees it, with `env` and `env_file` as the only
+    settings, for docker-compose.yml and any override `files`."""
     clean = {
         k: v for k, v in os.environ.items() if not k.startswith(("SCANSCRIBE_MCP_", "MCP_", "HF_"))
     }
     chosen = [arg for name in ("docker-compose.yml", *files) for arg in ("-f", name)]
     done = subprocess.run(
-        ["docker", "compose", *chosen, "--env-file", os.devnull, "config", "--format", "json"],
+        ["docker", "compose", *chosen, "--env-file", env_file, "config", "--format", "json"],
         cwd=ROOT,
         env={**clean, "SCANSCRIBE_MCP_TOKEN": "not-a-secret", **env},
         capture_output=True,
@@ -144,7 +144,7 @@ def test_the_default_build_installs_the_gpu_extra() -> None:
     assert re.search(r"^ARG EXTRA=gpu$", DOCKERFILE, re.M)
     syncs = re.findall(r"uv sync [^\n]*", DOCKERFILE)
     assert len(syncs) == 2 and all('--extra "${EXTRA}"' in sync for sync in syncs)
-    assert "/cache/huggingface" in DOCKERFILE
+    assert re.search(r"mkdir -p [^\n]*/cache/huggingface", DOCKERFILE)
 
 
 def test_the_build_context_is_an_allow_list() -> None:
@@ -179,3 +179,16 @@ def test_the_docling_override_builds_and_runs_docling() -> None:
     paddle = compose_config()
     assert "SCANSCRIBE_MCP_ENGINE" not in paddle["environment"]
     assert paddle["image"] == "scanscribe-mcp:latest"
+
+
+@needs_docker
+def test_offline_mode_from_the_env_file_reaches_the_container(tmp_path: Path) -> None:
+    """Docling plan R15: `HF_HUB_OFFLINE=1` in `.env` reaches the container, and the README says
+    to recreate it with `up -d`; `docker compose restart` keeps the old environment."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("HF_HUB_OFFLINE=1\n")
+    offline = compose_config("docker-compose.docling.yml", env_file=str(env_file))
+    assert offline["environment"]["HF_HUB_OFFLINE"] == "1"
+    readme = (ROOT / "README.md").read_text()
+    bullet = next(line for line in readme.splitlines() if line.startswith("- **Offline:**"))
+    assert "`docker compose $DOCLING up -d`" in bullet

@@ -77,16 +77,17 @@ The server listens on port 8302. Compose refuses to start without `SCANSCRIBE_MC
 Compose passes only these settings to the container, from `.env` or the shell:
 
 - always: `SCANSCRIBE_MCP_TOKEN`, `SCANSCRIBE_MCP_PUBLIC_BASE_URL`, `SCANSCRIBE_MCP_LANGS` (default `en`), and `SCANSCRIBE_MCP_DEVICE`, which defaults to `gpu:0` here, so a container that can't see the GPU fails its jobs instead of running them on the CPU;
-- when set: `SCANSCRIBE_MCP_DEFAULT_LANG`, `SCANSCRIBE_MCP_MAX_PAGES`, `SCANSCRIBE_MCP_PAGE_TIMEOUT_S`, `SCANSCRIBE_MCP_RETENTION_DAYS`, `SCANSCRIBE_MCP_MAX_FILE_BYTES`, `SCANSCRIBE_MCP_MAX_UPLOAD_BYTES`, `SCANSCRIBE_MCP_UPLOAD_LINK_TTL_S` and `SCANSCRIBE_MCP_UPLOAD_LINK_MAX_FILES`.
+- when set: `SCANSCRIBE_MCP_DEFAULT_LANG`, `SCANSCRIBE_MCP_MAX_PAGES`, `SCANSCRIBE_MCP_PAGE_TIMEOUT_S`, `SCANSCRIBE_MCP_RETENTION_DAYS`, `SCANSCRIBE_MCP_MAX_FILE_BYTES`, `SCANSCRIBE_MCP_MAX_UPLOAD_BYTES`, `SCANSCRIBE_MCP_UPLOAD_LINK_TTL_S` and `SCANSCRIBE_MCP_UPLOAD_LINK_MAX_FILES`;
+- with the Docling override, when set: `HF_HUB_OFFLINE` (see [below](#with-the-docling-engine)).
 
-Any other variable in `.env` doesn't reach the container; add it to `environment` in `docker-compose.yml`. The storage paths, the model cache and the port are fixed in the image.
+Any other variable in `.env` doesn't reach the container; add it to `environment` in `docker-compose.yml`. The storage paths, PaddleX's model cache and the port are fixed in the image; the Docling override sets the Hugging Face cache (`HF_HOME`).
 
 Two named volumes keep data across container restarts and rebuilds:
 
 | Volume | Mounted at | Holds |
 | --- | --- | --- |
 | `documents` | `/data` | Uploads and results (`/data/documents`) and job folders (`/data/work`), on one filesystem so uploaded images are hard-linked into job folders |
-| `models` | `/cache` | The OCR models PaddleX downloads at the first job (`/cache/paddlex`, about 130 MB for English), so later containers don't download them again |
+| `models` | `/cache` | The OCR models PaddleX downloads at the first job (`/cache/paddlex`, about 130 MB for English) and, with the Docling override, the Docling weights (`/cache/huggingface`, about 1.2 GB), so later containers don't download them again |
 
 `docker compose down` keeps both volumes; `docker compose down -v` deletes them, with every stored document.
 
@@ -101,9 +102,9 @@ DOCLING="-f docker-compose.yml -f docker-compose.docling.yml"
 docker compose $DOCLING up -d --build
 ```
 
-- **Driver:** PyTorch's CUDA 13.2 libraries come inside the image, so the host needs a driver that supports CUDA 13.2 or later; `nvidia-smi` shows the highest CUDA version the driver supports. Paddle's image needs only CUDA 12.6.
+- **Driver:** PyTorch's CUDA 13.2 libraries come inside the image, so the host needs NVIDIA driver 580 or later: CUDA 13.x runs on any R580+ driver through CUDA's minor version compatibility, and R595 is CUDA 13.2's own branch. `nvidia-smi` shows the driver version. Paddle's image needs only CUDA 12.6.
 - **Weights:** the model's weights (about 1.2 GB) are kept in `/cache/huggingface` on the `models` volume (`HF_HOME`), so only the first container downloads them. To fetch them before the first job: `docker compose $DOCLING run --rm scanscribe python -c "import scanscribe; scanscribe.load_document_engine(None)"`.
-- **Offline:** once the weights are cached, set `HF_HUB_OFFLINE=1` in `.env` and restart; the container then never contacts Hugging Face, and a missing model fails the job with a message saying so.
+- **Offline:** once the weights are cached, set `HF_HUB_OFFLINE=1` in `.env` and run `docker compose $DOCLING up -d`, which recreates the container with it (`docker compose restart` keeps the old settings); the container then never contacts Hugging Face, and a missing model fails the job with a message saying so.
 - **Removing the weights:** `docker compose $DOCLING run --rm scanscribe hf cache rm -y model/ibm-granite/granite-docling-v2-500m` (add `--dry-run` first to see what it would delete). Deleting the `models` volume removes them too, with Paddle's models.
 - **Switching engines:** both setups run the same `scanscribe` service, so switching recreates the container and forgets running jobs and upload links. Let jobs finish first. Stored documents stay.
 

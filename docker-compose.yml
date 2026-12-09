@@ -35,7 +35,7 @@ services:
       SCANSCRIBE_MCP_UPLOAD_LINK_MAX_FILES:
     volumes:
       - documents:/data # uploads, results and job folders: one filesystem, for hard links
-      - models:/cache # PaddleX's downloaded OCR models (PADDLE_PDX_CACHE_HOME=/cache/paddlex)
+      - models:/cache # downloaded models: PaddleX's in /cache/paddlex, Docling's in /cache/huggingface
     mem_limit: ${SCANSCRIBE_MCP_MEM_LIMIT:-16g}
     # A hung page makes the server exit with code 70 (R28); this brings it back.
     restart: unless-stopped
