@@ -26,5 +26,5 @@ server on the GPU, offline once its weights are on the `models` volume.
 
 ### 2. Docs and manual check
 
-- [ ] 2.1 README: run the Docling image, the minimum driver, pre-fetch the weights, remove them with `hf cache rm`, drain jobs before switching (R15). Verify: docs tests pass.
-- [ ] 2.2 Manual check on self-made pages: build, a first online Markdown job, a second with `HF_HUB_OFFLINE=1`, a cancel (R15, R16). Verify: `docs/demos/<date>-docling-gpu/README.md` names the GPU, driver and outcomes, with no book text.
+- [x] 2.1 README: run the Docling image, the minimum driver, pre-fetch the weights, remove them with `hf cache rm`, drain jobs before switching (R15). Verify: docs tests pass.
+- [x] 2.2 Manual check on self-made pages: build, a first online Markdown job, a second with `HF_HUB_OFFLINE=1`, a cancel (R15, R16). Verify: `docs/demos/<date>-docling-gpu/README.md` names the GPU, driver and outcomes, with no book text.
