@@ -44,3 +44,7 @@ Raw report: docs/reviews/2026-12-09-json-output/raw/impl-review-01-contract.md
 
 ## 2026-12-09 · done · phase 01
 Verification: every AGENTS.md check from a clean clone of 5cd51ab (326 tests passed). Manual check on the GPU at 5cd51ab, after the review fixes: docs/demos/2026-12-09-docling-json/README.md. CI runs when the PR opens.
+
+## 2026-12-09 · ADR review
+ADRs in force reviewed: ADR-0001 to ADR-0006 (none superseded).
+Created: ADR-0007 (the server owns the JSON results' schema, pinned to scanscribe's writer), from D4 and D5. D1 extends the Docling plan's D2 (each page kept rendered), a tactical detail recorded in ARCHITECTURE.md; D2, D3 and D6 are details of this change.

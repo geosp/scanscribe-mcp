@@ -13,3 +13,4 @@ ADRs record decisions that should outlive the plan that made them. `impl-plan` p
 | [0004](0004-pandoc-mcp-layout-on-the-kit.md) | pandoc-mcp's layout on mcp-service-kit | accepted |
 | [0005](0005-engine-is-a-server-setting.md) | The OCR engine is a server setting, with a second injected factory | accepted |
 | [0006](0006-one-dockerfile-docling-override.md) | One Dockerfile for both engines, with a Docling compose override | accepted |
+| [0007](0007-server-owns-the-json-schema.md) | The server owns the JSON results' schema, pinned to scanscribe's writer | accepted |

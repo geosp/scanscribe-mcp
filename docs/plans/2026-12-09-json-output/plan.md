@@ -1,11 +1,11 @@
 ---
 title: JSON output with its schema for Docling jobs
-status: implemented
+status: closed
 created: 2026-12-09
 updated: 2026-12-09
 design_review: { status: passed, rounds: 1, last: 2026-12-09 }
 approved: 2026-12-09
-adr_review: null
+adr_review: 2026-12-09
 ---
 
 # JSON output with its schema for Docling jobs
