@@ -79,8 +79,14 @@ class DocumentEngineFactory(Protocol):
 
 SourceOpener = Callable[[Path, int, int], PageSource]
 
-FORMATS = ("text", "markdown")
-"""The result formats a job may ask for; Paddle writes only `text` (Docling plan R5, R6)."""
+FORMATS = ("text", "markdown", "json")
+"""The result formats a job may ask for; Paddle writes only `text` (Docling plan R5, R6; JSON
+plan R1, R2)."""
+
+SCHEMA_URI = "scanscribe://schemas/document-v1.json"
+"""The MCP resource holding the JSON results' schema (JSON plan D4, R10)."""
+
+SCHEMA_FILE = Path(__file__).parent / "schemas" / "document-v1.json"
 
 
 class JobCancelled(Exception):

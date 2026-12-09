@@ -5,19 +5,16 @@ R3-R13. Nothing here imports PyTorch, Transformers or docling-core (R17).
 
 from __future__ import annotations
 
-import contextlib
 import importlib.util
 import logging
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 import scanscribe
-from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 from scanscribe import DocumentResult, InputError
@@ -31,7 +28,7 @@ from scanscribe_mcp.service import ScanscribeMCPService
 
 from .fakes import FakeClock, FakeDocumentEngineFactory, FakeEngineFactory, make_pages
 from .http_helpers import http_server
-from .service_helpers import running_service, wait_for, wait_until
+from .service_helpers import running_service, stdio_client, wait_for, wait_until
 
 
 def docling(factory: FakeDocumentEngineFactory | None = None, **kwargs: Any) -> Any:
@@ -122,22 +119,6 @@ def test_docling_refuses_columns_and_lang(tmp_path: Path) -> None:
         job = service.start_job(input_path=str(folder), columns=1)
         assert job.options.lang is None and job.options.columns == 1
         assert job.options.engine == "docling" and job.options.format == "text"
-
-
-@contextlib.asynccontextmanager
-async def stdio_client(
-    document_factory: FakeDocumentEngineFactory | None = None, **ocr: Any
-) -> AsyncIterator[Client[Any]]:
-    """A client of an in-process stdio server with fake engines."""
-    config = AppConfig(ocr=ScanscribeMcpConfig(**ocr))
-    service = ScanscribeMCPService(config, FakeEngineFactory(), document_factory)
-    server = ScanscribeMCPServer(config.server, service)
-    service.initialize()
-    try:
-        async with Client(server.create_mcp_app()) as client:
-            yield client
-    finally:
-        service.cleanup()
 
 
 async def test_start_ocr_job_takes_format_on_docling(tmp_path: Path) -> None:

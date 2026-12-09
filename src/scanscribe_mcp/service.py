@@ -29,7 +29,13 @@ from starlette.responses import (
 
 from .config import AppConfig
 from .documents import DocumentStore
-from .ocr_service import DocumentEngineFactory, EngineFactory, OcrService
+from .ocr_service import (
+    SCHEMA_FILE,
+    SCHEMA_URI,
+    DocumentEngineFactory,
+    EngineFactory,
+    OcrService,
+)
 from .uploads import UploadError, UploadLinks, UploadReceiver, WorkDir
 
 logger = logging.getLogger(__name__)
@@ -156,10 +162,28 @@ class ScanscribeMCPService(BaseService):
             tool_module = importlib.import_module(f"{features_package}.{feature_name}.tool")
             tool_module.register_tool(mcp, self.ocr)
             logger.info("Registered tool from feature: %s", feature_name)
+        if self.ocr.engine == "docling":
+            self._register_schema(mcp)
         if self.ocr.store is not None:
             self._register_document_route(mcp, self.ocr.store)
         if self.ocr.store is not None and self.ocr.uploads is not None:
             self._register_upload_routes(mcp, self.ocr.uploads, self.ocr.store)
+
+    def _register_schema(self, mcp: FastMCP) -> None:
+        """The JSON results' schema, on Docling servers only: Paddle never writes JSON (JSON plan
+        D4, R10)."""
+        schema = SCHEMA_FILE.read_text()
+
+        @mcp.resource(
+            SCHEMA_URI,
+            name="document-v1.json",
+            description="JSON Schema of a Docling job's JSON result (format=json): pages, and "
+            "per page its blocks with kind, text, reading order, heading level, table rows and "
+            "bounding box",
+            mime_type="application/schema+json",
+        )
+        def document_schema() -> str:
+            return schema
 
     def _register_document_route(self, mcp: FastMCP, store: DocumentStore) -> None:
         @mcp.custom_route(

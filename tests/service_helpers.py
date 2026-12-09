@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
-from scanscribe_mcp.config import ScanscribeMcpConfig
+from fastmcp import Client
+
+from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
 from scanscribe_mcp.jobs import FINAL_STATES, Job, JobState, Step
 from scanscribe_mcp.ocr_service import OcrService
+from scanscribe_mcp.server import ScanscribeMCPServer
+from scanscribe_mcp.service import ScanscribeMCPService
 
-from .fakes import FakeEngineFactory
+from .fakes import FakeDocumentEngineFactory, FakeEngineFactory
 
 
 @contextmanager
@@ -64,3 +68,19 @@ def wait_until(service: OcrService, job_id: str, step: Step, page: int | None = 
         if job.state in FINAL_STATES or time.monotonic() > deadline:
             raise AssertionError(f"job is {job.state}/{job.step}/{job.page}, not {step}/{page}")
         time.sleep(0.005)
+
+
+@asynccontextmanager
+async def stdio_client(
+    document_factory: FakeDocumentEngineFactory | None = None, **ocr: Any
+) -> AsyncIterator[Client[Any]]:
+    """A client of an in-process stdio server with fake engines."""
+    config = AppConfig(ocr=ScanscribeMcpConfig(**ocr))
+    service = ScanscribeMCPService(config, FakeEngineFactory(), document_factory)
+    server = ScanscribeMCPServer(config.server, service)
+    service.initialize()
+    try:
+        async with Client(server.create_mcp_app()) as client:
+            yield client
+    finally:
+        service.cleanup()

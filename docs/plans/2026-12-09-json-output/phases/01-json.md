@@ -22,7 +22,7 @@ are unchanged; a manual check on the GPU validates two real results against the 
 
 ### 1. The schema
 
-- [ ] 1.1 Add `schemas/document-v1.json` and serve it as the schema resource on Docling servers only (D4, R10). Verify: a `fastmcp.Client` test reads it on Docling and finds no such resource on Paddle; the built wheel holds the file.
+- [x] 1.1 Add `schemas/document-v1.json` and serve it as the schema resource on Docling servers only (D4, R10). Verify: a `fastmcp.Client` test reads it on Docling and finds no such resource on Paddle; the built wheel holds the file.
 - [ ] 1.2 Declare `jsonschema` as a dev dependency and relock with uv 0.13.5; add the pin test (D5, R12). Verify: the test passes, and fails when a kind is removed from the schema's enum.
 
 ### 2. Keeping and returning JSON
