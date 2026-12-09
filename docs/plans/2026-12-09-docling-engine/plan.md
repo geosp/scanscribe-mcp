@@ -1,6 +1,6 @@
 ---
 title: Upgrade scanscribe to v0.3.0 and offer the Docling engine
-status: approved
+status: in-progress
 created: 2026-12-09
 updated: 2026-12-09
 design_review: { status: passed, rounds: 1, last: 2026-12-09 }
@@ -252,7 +252,7 @@ links. Rollback: start with `docker-compose.yml` alone; remove the ~1.2 GB weigh
 
 | Phase | Title | Status | Tasks |
 | --- | --- | --- | --- |
-| 01 | Pin bump and Docling in the server | approved | 0/11 |
+| 01 | Pin bump and Docling in the server | in-progress | 0/11 |
 | 02 | Docling image and GPU check | approved | 0/4 |
 
 ## Decision log
