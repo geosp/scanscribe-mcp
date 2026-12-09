@@ -21,7 +21,7 @@ Markdown jobs. Tests use fake engines only; CI still installs no extras.
 
 ### 1. Dependencies and project rules
 
-- [ ] 1.1 Pin `v0.3.0` in the base dependency and `cpu`/`gpu`; add the `docling` extra and the three-extra `conflicts` rule, no new index (notes.md#sources); relock with `uvx --from uv==0.13.5 uv lock` (R1, R2). Verify: the test suite passes; `uv sync --extra docling --extra gpu --dry-run` is refused.
+- [x] 1.1 Pin `v0.3.0` in the base dependency and `cpu`/`gpu`; add the `docling` extra and the three-extra `conflicts` rule, no new index (notes.md#sources); relock with `uvx --from uv==0.13.5 uv lock` (R1, R2). Verify: the test suite passes; `uv sync --extra docling --extra gpu --dry-run` is refused.
 - [ ] 1.2 List the new lock entries whose licences fail CI's `licenses` job; the owner decides; add the approved exemptions to `ci.yml` and the decision to `docs/decision-log.md`. Verify: the `licenses` job passes on the PR.
 - [ ] 1.3 Update AGENTS.md's hard constraints (three extras; Docling GPU-only) and log the change in `docs/decision-log.md`. Verify: `uv run .agents/sync_agents.py --check`.
 

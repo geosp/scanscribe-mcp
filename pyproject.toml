@@ -12,21 +12,26 @@ dependencies = [
     "pydantic-settings>=2.16",
     "pypdfium2>=5.13.0",
     "python-multipart>=0.0.34",
-    "scanscribe @ git+https://github.com/geosp/scanscribe@v0.2.0",
+    "scanscribe @ git+https://github.com/geosp/scanscribe@v0.3.0",
 ]
 
 [project.scripts]
 scanscribe-mcp = "scanscribe_mcp.server:main"
 
 [project.optional-dependencies]
-# Install exactly one OCR engine build: `uv sync --extra gpu` or `uv sync --extra cpu`.
-# The extras, the conflicts rule, the index and its source are copied from scanscribe v0.2.0:
-# uv doesn't inherit them from a dependency (scanscribe ADR-0003).
+# Install exactly one OCR engine build: `uv sync --extra gpu`, `uv sync --extra cpu` or, for
+# Granite Docling on an NVIDIA GPU under Linux, `uv sync --extra docling`.
+# The extras, the conflicts rule, the index and its source are copied from scanscribe v0.3.0:
+# uv doesn't inherit them from a dependency (scanscribe ADR-0003). PyTorch comes from PyPI, so
+# the docling extra needs no index of its own (scanscribe docs/integration.md).
 cpu = [
-    "scanscribe[cpu] @ git+https://github.com/geosp/scanscribe@v0.2.0",
+    "scanscribe[cpu] @ git+https://github.com/geosp/scanscribe@v0.3.0",
 ]
 gpu = [
-    "scanscribe[gpu] @ git+https://github.com/geosp/scanscribe@v0.2.0",
+    "scanscribe[gpu] @ git+https://github.com/geosp/scanscribe@v0.3.0",
+]
+docling = [
+    "scanscribe[docling] @ git+https://github.com/geosp/scanscribe@v0.3.0",
 ]
 
 [dependency-groups]
@@ -49,7 +54,7 @@ module-name = "scanscribe_mcp"
 
 [tool.uv]
 conflicts = [
-    [{ extra = "cpu" }, { extra = "gpu" }],
+    [{ extra = "cpu" }, { extra = "gpu" }, { extra = "docling" }],
 ]
 
 [[tool.uv.index]]
