@@ -1,11 +1,11 @@
 ---
 title: Upgrade scanscribe to v0.3.0 and offer the Docling engine
-status: implemented
+status: closed
 created: 2026-12-09
 updated: 2026-12-09
 design_review: { status: passed, rounds: 1, last: 2026-12-09 }
 approved: 2026-12-09
-adr_review: null
+adr_review: 2026-12-09
 ---
 
 # Upgrade scanscribe to v0.3.0 and offer the Docling engine

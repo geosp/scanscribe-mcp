@@ -80,3 +80,7 @@ Raw report: docs/reviews/2026-12-09-docling-engine/raw/impl-review-02-contract.m
 
 ## 2026-12-09 · done · phase 02
 Verification: every AGENTS.md check from a clean clone of cbca93a (305 tests passed). Manual check: docs/demos/2026-12-09-docling-gpu-check/README.md (R14, R15, R16 on an RTX 3060). No second impl-review round: the owner went to done after round 1's fixes; J1 is pinned by test_offline_mode_from_the_env_file_reaches_the_container. CI on PR #15 runs once these commits are pushed.
+
+## 2026-12-09 · ADR review
+In force, reviewed: ADR-0001, ADR-0002, ADR-0003, ADR-0004.
+Created: ADR-0005 (D1, D4, D5; extends ADR-0001), ADR-0006 (D3; extends ADR-0003). D2 and D6 judged tool-contract details, not ADRs (owner's choice).
