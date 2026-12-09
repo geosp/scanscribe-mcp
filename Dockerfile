@@ -3,6 +3,9 @@
 #
 #   docker compose up -d --build        (see docker-compose.yml and the README)
 #
+# EXTRA picks the engine build: `gpu` (Paddle, the default) or `docling` (Granite Docling with
+# PyTorch, which brings its own CUDA 13 libraries). docker-compose.docling.yml sets it.
+#
 # Base images are pinned by digest; bump them by hand with the tag in the comment.
 
 # ghcr.io/astral-sh/uv:0.13.5, the uv version CI pins (UV_VERSION in .github/workflows/ci.yml)
@@ -26,19 +29,22 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
+ARG EXTRA=gpu
+
 # Dependencies first, so a change to src/ doesn't download PaddlePaddle again.
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --extra gpu --no-install-project
+    uv sync --frozen --no-dev --extra "${EXTRA}" --no-install-project
 
 COPY src/ src/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --extra gpu
+    uv sync --frozen --no-dev --extra "${EXTRA}"
 
 # An unprivileged user owns the two volumes' mount points: /data (documents and job folders,
-# one filesystem so uploads are hard-linked into job folders) and /cache (the OCR models).
+# one filesystem so uploads are hard-linked into job folders) and /cache (the OCR models:
+# PaddleX's in /cache/paddlex, Hugging Face's Docling weights in /cache/huggingface).
 RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin scanscribe \
-    && mkdir -p /data/documents /data/work /cache/paddlex \
+    && mkdir -p /data/documents /data/work /cache/paddlex /cache/huggingface \
     && chown -R scanscribe:scanscribe /data /cache
 
 ENV PATH="/app/.venv/bin:$PATH" \

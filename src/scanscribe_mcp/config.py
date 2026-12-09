@@ -8,7 +8,7 @@ Two sections, each read from its own environment variables:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from mcp_service_kit import BaseServerConfig
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
@@ -29,6 +29,10 @@ class ScanscribeMcpConfig(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="SCANSCRIBE_MCP_", extra="ignore")
 
+    engine: Literal["paddle", "docling"] = Field(
+        default="paddle",
+        description="OCR engine of every job: paddle, or docling (NVIDIA GPU on Linux only)",
+    )
     langs: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["en"],
         description="OCR languages a job may ask for, comma-separated",
@@ -125,6 +129,11 @@ class ScanscribeMcpConfig(BaseSettings):
             raise ValueError("SCANSCRIBE_MCP_DEFAULT_DPI must be within MIN_DPI and MAX_DPI")
         if not 1 <= self.default_columns <= self.max_columns:
             raise ValueError("SCANSCRIBE_MCP_DEFAULT_COLUMNS must be within 1 and MAX_COLUMNS")
+        if self.engine == "docling" and self.default_columns != 1:
+            raise ValueError(
+                "SCANSCRIBE_MCP_DEFAULT_COLUMNS must be 1 with SCANSCRIBE_MCP_ENGINE=docling: "
+                "Docling reads a page's columns itself"
+            )
         return self
 
     @property

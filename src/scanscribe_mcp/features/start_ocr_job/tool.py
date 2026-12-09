@@ -11,9 +11,24 @@ from pydantic import Field
 from ...ocr_service import OcrService
 from ...results import job_fields, reply, tool_errors
 
+COMMON = """\
+Start OCR of one input as a background job and return its job_id at once
+
+Pass exactly one of input_path, upload_id or document. From an upload_id the job takes
+that link's files: one PDF, one zip of page images, or page images, read in natural
+name order (p2 before p10); the link then closes. Jobs run one at a time, in order.
+Follow the job with get_ocr_job(job_id, wait_s=60), then fetch the text with
+get_ocr_result(job_id)."""
+
+DESCRIPTIONS = {
+    "paddle": COMMON + " This server's Paddle engine writes only the text format.",
+    "docling": COMMON + " This server's Docling engine reads whole pages, columns included: "
+    "leave out lang and columns. Pass format=markdown for headings, lists and tables.",
+}
+
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool()
+    @mcp.tool(description=DESCRIPTIONS[ocr.engine])
     async def start_ocr_job(
         input_path: Annotated[
             str | None,
@@ -30,25 +45,24 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             Field(description="The id of an uploaded PDF or zip document (HTTP server only)"),
         ] = None,
         lang: Annotated[
-            str | None, Field(description="OCR language; default: the server's first language")
+            str | None,
+            Field(description="OCR language (Paddle only); default: the server's first language"),
         ] = None,
         dpi: Annotated[
             int | None, Field(description="Resolution for rendering PDF pages; default 200")
         ] = None,
         columns: Annotated[
             int | None,
-            Field(description="Text columns per page, read left to right; default 1"),
+            Field(
+                description="Text columns per page, read left to right; default 1 (Paddle "
+                "only: Docling reads columns itself)"
+            ),
+        ] = None,
+        format: Annotated[
+            str | None,
+            Field(description="Result format: text (default), or markdown on a Docling server"),
         ] = None,
     ) -> ToolResult:
-        """
-        Start OCR of one input as a background job and return its job_id at once
-
-        Pass exactly one of input_path, upload_id or document. From an upload_id the job takes
-        that link's files: one PDF, one zip of page images, or page images, read in natural
-        name order (p2 before p10); the link then closes. Jobs run one at a time, in order.
-        Follow the job with get_ocr_job(job_id, wait_s=60), then fetch the text with
-        get_ocr_result(job_id).
-        """
         with tool_errors("start_ocr_job"):
             job = ocr.start_job(
                 input_path=input_path,
@@ -57,14 +71,17 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                 lang=lang,
                 dpi=dpi,
                 columns=columns,
+                format=format,
             )
         fields = job_fields(job, ocr.clock())
         if job.input.page_count is not None:
             fields["page_images"] = job.input.page_count
-        lines = [
-            f"Job {job.id} is {job.state} (lang {job.options.lang}, dpi {job.options.dpi}, "
-            f"columns {job.options.columns}).",
-        ]
+        options = job.options
+        if options.engine == "docling":
+            described = f"Docling, dpi {options.dpi}, format {options.format}"
+        else:
+            described = f"lang {options.lang}, dpi {options.dpi}, columns {options.columns}"
+        lines = [f"Job {job.id} is {job.state} ({described})."]
         if job.input.files:
             fields["files"] = list(job.input.files)
             shown = ", ".join(job.input.files[:10])

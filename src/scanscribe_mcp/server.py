@@ -25,14 +25,14 @@ logger = logging.getLogger(__name__)
 
 INTRODUCTION = """\
 This server OCRs scanned books: a PDF, or a folder of page images (png, jpg, tif, bmp, webp),
-into page-marked text where each page starts with a `--- Page N ---` line.
+{output}
 
 OCR takes minutes for a chapter, so it runs as a job, one job at a time on this server:
 """
 
 STDIO_STEPS = """\
 1. start_ocr_job(input_path=...) with the absolute path of a PDF or an image folder on this
-   machine. Optional: lang, dpi (higher for small print), columns (pages with 2+ text columns).
+   machine. {options}
    It returns a job_id at once.
 2. get_ocr_job(job_id, wait_s=60) until the state is succeeded, failed, cancelled or expired.
    While running it shows the step (checking pages, loading engine, recognizing), the page and
@@ -40,7 +40,7 @@ STDIO_STEPS = """\
 3. get_ocr_result(job_id) returns the text inline when it is short enough. For a long result,
    ask for page ranges with first_page and last_page, or pass output_path (an absolute path)
    to save the whole text to a file on this machine.
-cancel_ocr_job(job_id) stops a job before its next page. Other jobs wait in a queue, in order.
+{cancel} Other jobs wait in a queue, in order.
 """
 
 HTTP_STEPS = """\
@@ -49,20 +49,45 @@ HTTP_STEPS = """\
    Never ask the user for the server's token. check_upload(upload_id, wait_s=60) shows what
    arrived.
 2. start_ocr_job(upload_id=...) once the files are there; or start_ocr_job(document=...) with
-   the id of an uploaded PDF or zip, to OCR it again. Optional: lang, dpi (higher for small
-   print), columns (pages with 2+ text columns). It returns a job_id at once. Images are read
-   in natural name order (p2 before p10).
+   the id of an uploaded PDF or zip, to OCR it again. {options}
+   It returns a job_id at once. Images are read in natural name order (p2 before p10).
 3. get_ocr_job(job_id, wait_s=60) until the state is succeeded, failed, cancelled or expired.
    While running it shows the step (checking pages, loading engine, recognizing), the page and
    the total. The first job may take longer while the OCR engine and its models load.
 4. get_ocr_result(job_id) returns the text inline when it is short enough, and always a
    download URL for the whole text. For a long result, ask for page ranges with first_page and
    last_page, or give the user the URL.
-cancel_ocr_job(job_id) stops a job before its next page. Other jobs wait in a queue, in order.
+{cancel} Other jobs wait in a queue, in order.
 """
 
-INSTRUCTIONS = INTRODUCTION + STDIO_STEPS
-HTTP_INSTRUCTIONS = INTRODUCTION + HTTP_STEPS
+ENGINE_TEXT = {
+    "paddle": {
+        "output": "into page-marked text where each page starts with a `--- Page N ---` line.",
+        "options": "Optional: lang, dpi (higher for small print), columns (pages with 2+ text\n"
+        "   columns).",
+        "cancel": "cancel_ocr_job(job_id) stops a job before its next page.",
+    },
+    "docling": {
+        "output": "with the Granite Docling model, which reads whole pages, columns included,\n"
+        "into page-marked text (each page starts with `--- Page N ---`) or Markdown\n"
+        "(each page starts with `<!-- page N -->`). A finished job lists truncated_pages\n"
+        "(cut off at the model's output limit) and unreadable_pages (left empty); check\n"
+        "those pages in the source.",
+        "options": "Optional: dpi (higher for small print), format (text, or markdown for\n"
+        "   headings, lists and tables). Leave out lang and columns: Docling needs neither.",
+        "cancel": "cancel_ocr_job(job_id) stops a job after the batch of up to 4 pages being read.",
+    },
+}
+
+
+def instructions(engine: str, transport: str) -> str:
+    """The detailed instructions for this server's engine and transport (Docling plan task 3.1)."""
+    steps = HTTP_STEPS if transport == "http" else STDIO_STEPS
+    return (INTRODUCTION + steps).format(**ENGINE_TEXT[engine])
+
+
+INSTRUCTIONS = instructions("paddle", "stdio")
+HTTP_INSTRUCTIONS = instructions("paddle", "http")
 
 HTTP_BOOTSTRAP = """\
 OCRs scanned PDFs and page images into page-marked text with scanscribe.
@@ -94,7 +119,9 @@ class ScanscribeMCPServer(BaseMCPServer):
 
     @property
     def instructions(self) -> str:
-        return HTTP_INSTRUCTIONS if self.config.transport == "http" else INSTRUCTIONS
+        service = self.service
+        assert isinstance(service, ScanscribeMCPService)
+        return instructions(service.config.ocr.engine, self.config.transport)
 
     def bootstrap_instructions(self) -> str | None:
         """Over HTTP, keep the token rule in the initialize-time text.
@@ -132,6 +159,9 @@ class ScanscribeMCPServer(BaseMCPServer):
         )
 
     def validate_configuration(self) -> None:
+        service = self.service
+        assert isinstance(service, ScanscribeMCPService)
+        service.check_engine_installed()
         token = self._token
         if (
             self.config.transport == "http"

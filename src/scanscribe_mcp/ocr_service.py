@@ -4,7 +4,8 @@ One worker thread runs one job at a time, because the engine swaps the process-w
 while it runs and pdfium isn't thread safe. The worker's order for each job (D5):
 
 1. PDF page sizes (R27), 2. `open_source` with its pre-check, 3. the page limit (R4),
-4. the engine, loaded through the injected factory (D3), 5. `ocr_source`.
+4. the engine, loaded through the injected factory (D3), 5. `ocr_source`, or `extract_source`
+on a Docling server (Docling plan D5).
 
 Nothing here uses MCP's API. Callers' mistakes raise `ValueError`; the tools turn them into tool
 errors. Logs name jobs by id and inputs by kind, size and page count, never by name (R22).
@@ -21,14 +22,22 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 import pypdfium2 as pdfium
 import scanscribe
-from scanscribe import IMAGE_EXTENSIONS, OcrEngine, PageImage, PageSource, ScanscribeError
+from scanscribe import (
+    IMAGE_EXTENSIONS,
+    DocumentEngine,
+    OcrEngine,
+    PageImage,
+    PageResult,
+    PageSource,
+    ScanscribeError,
+)
 
 from .config import ScanscribeMcpConfig
 from .documents import DocumentStore, StoredDocument
@@ -60,7 +69,18 @@ class EngineFactory(Protocol):
     ) -> OcrEngine: ...
 
 
+class DocumentEngineFactory(Protocol):
+    """`scanscribe.load_document_engine`'s signature (Docling plan D5)."""
+
+    def __call__(
+        self, device: str | None, *, on_device: Callable[[str], None] | None = None
+    ) -> DocumentEngine: ...
+
+
 SourceOpener = Callable[[Path, int, int], PageSource]
+
+FORMATS = ("text", "markdown")
+"""The result formats a job may ask for; Paddle writes only `text` (Docling plan R5, R6)."""
 
 
 class JobCancelled(Exception):
@@ -102,6 +122,36 @@ def page_block(number: int, lines: list[str]) -> str:
     return f"--- Page {number} ---\n" + "\n".join(lines)
 
 
+def document_block(page: PageResult, format: str) -> str:
+    """One Docling page as `scanscribe.export_document` writes it, with its own page number
+    (Docling plan D2, notes.md#d2). Joined by blank lines, the blocks are the whole export."""
+    if format == "markdown":
+        marker = f"<!-- page {page.number} -->"
+        return f"{marker}\n\n{page.markdown}" if page.markdown else marker
+    lines = [line for block in page.blocks if block.text for line in block.text.split("\n")]
+    return page_block(page.number, lines)
+
+
+def join_blocks(blocks: list[str], format: str) -> str:
+    """The whole result from its page blocks; Markdown ends with a newline, as scanscribe's."""
+    text = "\n\n".join(blocks)
+    return text + "\n" if format == "markdown" else text
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    """What a finished job keeps: Paddle's lines per page, or Docling's rendered pages."""
+
+    pages: list[list[str]] | None = None
+    blocks: list[str] | None = None
+    truncated_pages: tuple[int, ...] = ()
+    unreadable_pages: tuple[int, ...] = ()
+
+    @property
+    def page_count(self) -> int:
+        return len(self.pages if self.pages is not None else self.blocks or [])
+
+
 class _TrackedEngine:
     """Wraps the engine to tell whether an error came from inside it (D3)."""
 
@@ -117,6 +167,24 @@ class _TrackedEngine:
             raise
 
 
+class _TrackedDocumentEngine:
+    """The same for a Docling engine, so one that raised is dropped (Docling plan D5, R4)."""
+
+    def __init__(self, engine: DocumentEngine) -> None:
+        self.engine = engine
+        self.name = engine.name
+        self.model_revision = engine.model_revision
+        self.batch_size = engine.batch_size
+        self.failed = False
+
+    def read_pages(self, pages: Sequence[tuple[int, PageImage]]) -> list[PageResult]:
+        try:
+            return self.engine.read_pages(pages)
+        except BaseException:
+            self.failed = True
+            raise
+
+
 class OcrService:
     """Checks and queues jobs, runs them on one worker thread, and hands out results."""
 
@@ -125,6 +193,7 @@ class OcrService:
         config: ScanscribeMcpConfig,
         engine_factory: EngineFactory,
         *,
+        document_engine_factory: DocumentEngineFactory = scanscribe.load_document_engine,
         local_paths: bool,
         transport: str,
         clock: Clock = time.monotonic,
@@ -159,12 +228,14 @@ class OcrService:
             clock=clock,
         )
         self._factory = engine_factory
+        self._document_factory = document_engine_factory
         self._open_source = open_source
         self._watchdog_interval_s = watchdog_interval_s
         self._on_stuck = on_stuck
         self._purge_interval_s = purge_interval_s
         self._purge_poll_s = purge_poll_s
-        self._engine: OcrEngine | None = None
+        self._engine: OcrEngine | DocumentEngine | None = None
+        self._batch_size = 1
         self._engine_lang: str | None = None
         self._engine_device: str | None = None
         self._stuck = False
@@ -211,6 +282,7 @@ class OcrService:
         lang: str | None = None,
         dpi: int | None = None,
         columns: int | None = None,
+        format: str | None = None,
     ) -> Job:
         """Check a job's input and options and queue it (R1-R4, R6, R28)."""
         if input_path is not None:
@@ -231,7 +303,7 @@ class OcrService:
                 "pass exactly one input: upload_id, document or input_path"
                 + (f" (got {', '.join(given)})" if given else "")
             )
-        options = self.options(lang, dpi, columns)
+        options = self.options(lang, dpi, columns, format)
         job_id = new_job_id()
         grant: Grant | None = None
         if input_path is not None:
@@ -256,33 +328,83 @@ class OcrService:
             # The job took these files: later starts on this upload_id reuse them (D7).
             grant.snapshot = job_input.documents
             self.uploads.close(grant)
-        logger.info(
-            "job %s queued: %s, %s bytes, %s page images, lang %s, dpi %d, columns %d",
-            job.id,
-            job_input.kind,
-            job_input.size if job_input.size is not None else "-",
-            job_input.page_count if job_input.page_count is not None else "-",
-            options.lang,
-            options.dpi,
-            options.columns,
-        )
+        size = job_input.size if job_input.size is not None else "-"
+        count = job_input.page_count if job_input.page_count is not None else "-"
+        if options.engine == "docling":
+            logger.info(
+                "job %s queued: %s, %s bytes, %s page images, docling, dpi %d, format %s",
+                job.id,
+                job_input.kind,
+                size,
+                count,
+                options.dpi,
+                options.format,
+            )
+        else:
+            logger.info(
+                "job %s queued: %s, %s bytes, %s page images, lang %s, dpi %d, columns %d",
+                job.id,
+                job_input.kind,
+                size,
+                count,
+                options.lang,
+                options.dpi,
+                options.columns,
+            )
         return job
 
-    def options(self, lang: str | None, dpi: int | None, columns: int | None) -> OcrOptions:
-        """The job's options, with defaults filled in, or ValueError (R3)."""
+    @property
+    def engine(self) -> str:
+        """The server's engine: `paddle` or `docling` (Docling plan D1)."""
+        return self.config.engine
+
+    def options(
+        self,
+        lang: str | None,
+        dpi: int | None,
+        columns: int | None,
+        format: str | None = None,
+    ) -> OcrOptions:
+        """The job's options, with defaults filled in, or ValueError (R3; Docling plan R6-R8)."""
         config = self.config
-        lang = config.lang if lang is None else lang
         dpi = config.default_dpi if dpi is None else dpi
+        format = "text" if format is None else format
+        if format not in FORMATS:
+            raise ValueError(f"format must be one of {', '.join(FORMATS)}, got {format!r}")
+        if self.engine == "docling":
+            if lang is not None:
+                raise ValueError(
+                    "lang is not accepted on this server: its Docling engine reads any language "
+                    "without one; leave lang out"
+                )
+            if columns is not None and columns != 1:
+                raise ValueError(
+                    f"columns {columns} is not accepted on this server: its Docling engine reads "
+                    "a page's columns itself; leave columns out"
+                )
+            self._check_dpi(dpi)
+            return OcrOptions(lang=None, dpi=dpi, columns=1, engine="docling", format=format)
+        if format != "text":
+            raise ValueError(
+                f"format {format!r} needs the Docling engine; this server runs Paddle, which "
+                "writes only text"
+            )
+        lang = config.lang if lang is None else lang
         columns = config.default_columns if columns is None else columns
         if lang not in config.langs:
             raise ValueError(
                 f"lang {lang!r} is not available; this server allows: {', '.join(config.langs)}"
             )
-        if not config.min_dpi <= dpi <= config.max_dpi:
-            raise ValueError(f"dpi must be {config.min_dpi} to {config.max_dpi}, got {dpi}")
+        self._check_dpi(dpi)
         if not 1 <= columns <= config.max_columns:
             raise ValueError(f"columns must be 1 to {config.max_columns}, got {columns}")
         return OcrOptions(lang=lang, dpi=dpi, columns=columns)
+
+    def _check_dpi(self, dpi: int) -> None:
+        if not self.config.min_dpi <= dpi <= self.config.max_dpi:
+            raise ValueError(
+                f"dpi must be {self.config.min_dpi} to {self.config.max_dpi}, got {dpi}"
+            )
 
     def check_local_paths(self, argument: str) -> None:
         """input_path and output_path only where local paths are allowed (R2)."""
@@ -417,23 +539,38 @@ class OcrService:
             logger.info("job %s: cancel requested (%s)", job_id, job.state)
         return job, changed
 
-    def succeeded_pages(self, job_id: str) -> list[list[str]]:
+    def succeeded_job(self, job_id: str) -> Job:
         job = self.table.get(job_id)
-        if job.state is not JobState.SUCCEEDED or job.pages is None:
+        if job.state is not JobState.SUCCEEDED or (job.pages is None and job.blocks is None):
             detail = f": {job.error}" if job.error else ""
             raise ValueError(f"job {job_id} has no result: it is {job.state}{detail}")
-        return job.pages
+        return job
+
+    def page_blocks(self, job_id: str) -> list[str]:
+        """Each page of a succeeded job with its page marker, in the job's format (D2)."""
+        job = self.succeeded_job(job_id)
+        if job.blocks is not None:
+            return job.blocks
+        assert job.pages is not None
+        return [page_block(number, lines) for number, lines in enumerate(job.pages, 1)]
+
+    def whole_text(self, job_id: str) -> str:
+        """A succeeded job's whole result in its format."""
+        job = self.succeeded_job(job_id)
+        if job.pages is not None:
+            return scanscribe.format_pages(job.pages)
+        return join_blocks(self.page_blocks(job_id), job.options.format)
 
     def result(
         self, job_id: str, first_page: int | None = None, last_page: int | None = None
     ) -> ResultSlice:
         """The whole text inline if it fits, else none; or a page range, cut at a page so it
         fits (R13)."""
-        pages = self.succeeded_pages(job_id)
+        pages = self.page_blocks(job_id)
         total = len(pages)
         limit = self.config.max_inline_chars
         if first_page is None and last_page is None:
-            text = scanscribe.format_pages(pages)
+            text = self.whole_text(job_id)
             fits = len(text) <= limit
             return ResultSlice(
                 text=text if fits else None,
@@ -453,7 +590,7 @@ class OcrService:
         length = 0
         number = first
         while number <= last:
-            block = page_block(number, pages[number - 1])
+            block = pages[number - 1]
             extra = len(block) + (2 if blocks else 0)
             if length + extra > limit:
                 break
@@ -480,7 +617,7 @@ class OcrService:
             raise ValueError(f"the folder of output_path doesn't exist: {path.parent}")
         if path.is_dir():
             raise ValueError(f"output_path is a folder: {output_path}")
-        text = scanscribe.format_pages(self.succeeded_pages(job_id))
+        text = self.whole_text(job_id)
         try:
             write_replacing(path, text)
         except OSError as exc:
@@ -506,13 +643,13 @@ class OcrService:
                 # A print() during the job would sit in sys.stdout's buffer and reach the MCP
                 # wire at exit, after the transport hands fd 1 back (D10, notes.md#d10).
                 with contextlib.redirect_stdout(sys.stderr):
-                    pages = self._process(job)
+                    outcome = self._process(job)
             finally:
                 # Before the job leaves `running`: a caller that sees a final state never finds
                 # its folder.
                 if self.work_dir is not None:
                     self.work_dir.remove(job.id)
-            result_document = self._save_result(job, pages)
+            result_document = self._save_result(job, outcome)
         except JobCancelled:
             if self.table.finish(job.id, JobState.CANCELLED):
                 logger.info("job %s cancelled", job.id)
@@ -526,31 +663,53 @@ class OcrService:
             self._fail(job, f"OCR failed ({type(exc).__name__})", exc)
             return
         if self.table.finish(
-            job.id, JobState.SUCCEEDED, pages=pages, result_document=result_document
+            job.id,
+            JobState.SUCCEEDED,
+            pages=outcome.pages,
+            blocks=outcome.blocks,
+            truncated_pages=outcome.truncated_pages,
+            unreadable_pages=outcome.unreadable_pages,
+            result_document=result_document,
         ):
             logger.info(
-                "job %s succeeded: %d pages in %.1f s", job.id, len(pages), self.clock() - started
+                "job %s succeeded: %d pages in %.1f s",
+                job.id,
+                outcome.page_count,
+                self.clock() - started,
             )
+            if outcome.truncated_pages or outcome.unreadable_pages:
+                logger.warning(
+                    "job %s: %d pages truncated, %d unreadable",
+                    job.id,
+                    len(outcome.truncated_pages),
+                    len(outcome.unreadable_pages),
+                )
         elif result_document is not None and self.store is not None:
             self.store.delete(result_document)  # the job left `running` meanwhile
 
-    def _save_result(self, job: Job, pages: list[list[str]]) -> str | None:
-        """Over HTTP, store the text as ocr-<job id>.txt; meta.json gets the options and page
-        count, never text (D6, R20, R22)."""
+    def _save_result(self, job: Job, outcome: _Outcome) -> str | None:
+        """Over HTTP, store the result as ocr-<job id>.txt, or .md for Markdown; meta.json gets
+        the options and page count, never text (D6, R20, R22; Docling plan D2, D5)."""
         if self.store is None:
             return None
         options = job.options
+        if outcome.pages is not None:
+            text = scanscribe.format_pages(outcome.pages)
+            metadata: dict[str, object] = {"lang": options.lang, "columns": options.columns}
+        else:
+            text = join_blocks(outcome.blocks or [], options.format)
+            metadata = {"engine": options.engine, "format": options.format}
+        suffix = "md" if options.format == "markdown" else "txt"
         document = self.store.save(
-            scanscribe.format_pages(pages).encode("utf-8"),
-            f"ocr-{job.id}.txt",
+            text.encode("utf-8"),
+            f"ocr-{job.id}.{suffix}",
             {
                 "kind": "result",
                 "job_id": job.id,
                 "input": job.input.kind,
-                "lang": options.lang,
+                **metadata,
                 "dpi": options.dpi,
-                "columns": options.columns,
-                "pages": len(pages),
+                "pages": outcome.page_count,
             },
         )
         # Not the document id: with the job id it rebuilds the token-free download URL (D8).
@@ -565,7 +724,7 @@ class OcrService:
 
     def result_document(self, job_id: str) -> StoredDocument | None:
         """The stored text of a succeeded HTTP job, while the store keeps it."""
-        self.succeeded_pages(job_id)
+        self.succeeded_job(job_id)
         doc_id = self.table.get(job_id).result_document
         if self.store is None or doc_id is None:
             return None
@@ -601,7 +760,7 @@ class OcrService:
         if self.table.finish(job.id, JobState.FAILED, error=message):
             logger.warning("job %s failed (%s)", job.id, type(exc).__name__)
 
-    def _process(self, job: Job) -> list[list[str]]:
+    def _process(self, job: Job) -> _Outcome:
         options = job.options
         # `page_started` times what the watchdog watches (R28): the checking step, then each
         # page from when the job reaches it until the next page is ready. The engine load isn't
@@ -616,16 +775,31 @@ class OcrService:
                 raise JobError(self._too_many_pages(job.input.name, len(source)))
             logger.info("job %s: %d pages passed the pre-check", job.id, len(source))
             self._set(job, step=Step.LOADING_ENGINE, total=len(source), page_started=None)
-            tracked = _TrackedEngine(self._engine_for(job))
+            engine = self._engine_for(job)
             self._check_cancel(job)
             self._set(job, step=Step.RECOGNIZING, page_started=self.clock())
 
+            # With Docling, scanscribe calls this as each page joins a batch, then reads the
+            # batch: the watchdog times a batch and a cancel stops before the next (Docling D4).
             def on_page(number: int, total: int) -> None:
                 self._check_cancel(job)
                 self._set(job, page=number, total=total, page_started=self.clock())
 
+            tracked: _TrackedEngine | _TrackedDocumentEngine
+            if options.engine == "docling":
+                tracked = _TrackedDocumentEngine(cast(DocumentEngine, engine))
+            else:
+                tracked = _TrackedEngine(cast(OcrEngine, engine))
+            del engine
             try:
-                return scanscribe.ocr_source(source, tracked, on_page)
+                if isinstance(tracked, _TrackedDocumentEngine):
+                    result = scanscribe.extract_source(source, tracked, on_page=on_page)
+                    return _Outcome(
+                        blocks=[document_block(page, options.format) for page in result.pages],
+                        truncated_pages=tuple(p.number for p in result.pages if p.truncated),
+                        unreadable_pages=tuple(p.number for p in result.pages if p.decode_error),
+                    )
+                return _Outcome(pages=scanscribe.ocr_source(source, tracked, on_page))
             finally:
                 if tracked.failed:
                     self._drop_engine()
@@ -689,8 +863,9 @@ class OcrService:
         finally:
             document.close()
 
-    def _engine_for(self, job: Job) -> OcrEngine:
-        """The loaded engine if its language matches, else a new one (D3, R11)."""
+    def _engine_for(self, job: Job) -> OcrEngine | DocumentEngine:
+        """The loaded engine if its language matches, else a new one (D3, R11). A Docling
+        engine has no language: it loads once and stays until an error drops it (Docling D5)."""
         lang = job.options.lang
         if self._engine is not None and self._engine_lang == lang:
             self._set(job, device=self._engine_device)
@@ -702,9 +877,19 @@ class OcrService:
             self.table.update(job.id, device=device)
 
         gc.collect()  # an engine dropped after an error may only now be unreachable (D3)
-        engine = self._factory(lang, self.config.device, on_device=on_device)
+        engine: OcrEngine | DocumentEngine
+        if job.options.engine == "docling":
+            document_engine = self._document_factory(self.config.device, on_device=on_device)
+            self._batch_size = max(1, document_engine.batch_size)
+            engine = document_engine
+            logger.info("job %s: Docling engine loaded on %s", job.id, self._engine_device)
+        else:
+            assert lang is not None  # a Paddle job always has one (options)
+            engine = self._factory(lang, self.config.device, on_device=on_device)
+            logger.info(
+                "job %s: engine loaded for lang %s on %s", job.id, lang, self._engine_device
+            )
         self._engine, self._engine_lang = engine, lang
-        logger.info("job %s: engine loaded for lang %s on %s", job.id, lang, self._engine_device)
         return engine
 
     def _drop_engine(self) -> None:
@@ -732,6 +917,10 @@ class OcrService:
             what = "checking the pages"
         elif job.page is None:
             what = "rendering page 1"
+        elif job.options.engine == "docling":
+            first = (job.page - 1) // self._batch_size * self._batch_size + 1
+            pages = f"page {first}" if first == job.page else f"pages {first} to {job.page}"
+            what = f"the batch of {pages} (reading it, or rendering the next page)"
         else:
             what = f"page {job.page} (recognizing it, or rendering the next page)"
         message = (

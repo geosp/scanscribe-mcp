@@ -11,3 +11,5 @@ ADRs record decisions that should outlive the plan that made them. `impl-plan` p
 | [0002](0002-http-security-model.md) | The HTTP security model | accepted |
 | [0003](0003-docker-slim-gpu-wheels.md) | Docker on `python:3.12-slim` with the GPU wheels | accepted |
 | [0004](0004-pandoc-mcp-layout-on-the-kit.md) | pandoc-mcp's layout on mcp-service-kit | accepted |
+| [0005](0005-engine-is-a-server-setting.md) | The OCR engine is a server setting, with a second injected factory | accepted |
+| [0006](0006-one-dockerfile-docling-override.md) | One Dockerfile for both engines, with a Docling compose override | accepted |

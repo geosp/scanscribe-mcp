@@ -9,6 +9,7 @@ at /upload/<token> (POST, or GET for a browser form) (D7, D8).
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import logging
 import os
 import pkgutil
@@ -28,7 +29,7 @@ from starlette.responses import (
 
 from .config import AppConfig
 from .documents import DocumentStore
-from .ocr_service import EngineFactory, OcrService
+from .ocr_service import DocumentEngineFactory, EngineFactory, OcrService
 from .uploads import UploadError, UploadLinks, UploadReceiver, WorkDir
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,9 @@ LINK_GONE_PAGE = (
     "Ask the assistant for a new one.</p>"
 )
 
+
+DOCLING_MODULES = ("torch", "torchvision", "transformers", "docling_core")
+"""What the `docling` extra installs and scanscribe imports to load Docling."""
 
 STUCK_EXIT_CODE = 70
 """The exit code of an HTTP server whose page hung (R28): its supervisor restarts it."""
@@ -64,12 +68,22 @@ def exit_when_stuck() -> None:
 class ScanscribeMCPService(BaseService):
     """Each package in features/ with a tool.py exposing register_tool(mcp, ocr) adds one tool.
 
-    `engine_factory` is `scanscribe.load_engine` in production; tests pass a fake (D3).
+    `engine_factory` is `scanscribe.load_engine` and `document_engine_factory`
+    `scanscribe.load_document_engine` in production; tests pass fakes (D3; Docling plan D5).
     """
 
-    def __init__(self, config: AppConfig, engine_factory: EngineFactory | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        engine_factory: EngineFactory | None = None,
+        document_engine_factory: DocumentEngineFactory | None = None,
+    ) -> None:
         self.config = config
         self.engine_factory: EngineFactory = engine_factory or scanscribe.load_engine
+        self.document_engine_injected = document_engine_factory is not None
+        self.document_engine_factory: DocumentEngineFactory = (
+            document_engine_factory or scanscribe.load_document_engine
+        )
         self.ocr: OcrService | None = None
         self.work_dir: WorkDir | None = None
 
@@ -92,6 +106,7 @@ class ScanscribeMCPService(BaseService):
         self.ocr = OcrService(
             self.config.ocr,
             self.engine_factory,
+            document_engine_factory=self.document_engine_factory,
             local_paths=self.config.local_paths_allowed,
             transport=self.config.server.transport,
             store=store,
@@ -101,8 +116,9 @@ class ScanscribeMCPService(BaseService):
         )
         self.ocr.start()
         logger.info(
-            "OCR worker started; languages %s; local paths %s",
-            ",".join(self.config.ocr.langs),
+            "OCR worker started; engine %s; languages %s; local paths %s",
+            ocr.engine,
+            ",".join(ocr.langs) if ocr.engine == "paddle" else "-",
             "allowed" if self.config.local_paths_allowed else "disabled",
         )
 
@@ -113,6 +129,18 @@ class ScanscribeMCPService(BaseService):
         if self.work_dir is not None:
             self.work_dir.release()
             self.work_dir = None
+
+    def check_engine_installed(self) -> None:
+        """A Docling server needs the `docling` extra; find it without importing it (Docling plan
+        D1, R12, R17). Skipped when a factory is injected; Paddle gets no check (R1)."""
+        if self.config.ocr.engine != "docling" or self.document_engine_injected:
+            return
+        missing = [name for name in DOCLING_MODULES if importlib.util.find_spec(name) is None]
+        if missing:
+            raise ValueError(
+                "SCANSCRIBE_MCP_ENGINE=docling needs the docling extra (uv sync --extra docling), "
+                f"which is not installed (missing: {', '.join(missing)})"
+            )
 
     def get_service_name(self) -> str:
         return "scanscribe"

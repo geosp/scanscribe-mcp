@@ -1,15 +1,15 @@
-"""Test doubles: a clock, a fake OCR engine and its factory. No PaddlePaddle anywhere."""
+"""Test doubles: a clock, fake OCR engines and their factories. No PaddlePaddle or PyTorch."""
 
 from __future__ import annotations
 
 import threading
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pypdfium2 as pdfium
 from PIL import Image
-from scanscribe import PageImage
+from scanscribe import Block, PageImage, PageResult
 
 
 class FakeClock:
@@ -111,6 +111,90 @@ class FakeEngineFactory:
     def last(self) -> FakeEngine | None:
         """The newest engine, while something else still holds it (only weakly kept here)."""
         return self.engines[-1]() if self.engines else None
+
+
+class FakeDocumentEngine:
+    """scanscribe's DocumentEngine shape, for a Docling server (Docling plan D5).
+
+    Page n becomes a heading `Heading n` and a paragraph `page n` / `gray <v>` (the image's first
+    pixel), with Markdown to match. Pages in `truncated` or `unreadable` are flagged as Docling
+    flags them. `hooks[b]` runs before batch b (1-based) is read: it may block or raise.
+    """
+
+    name = "fake-docling"
+    model_revision = "fake-revision"
+
+    def __init__(
+        self,
+        device: str,
+        hooks: dict[int, PageHook] | None = None,
+        truncated: frozenset[int] = frozenset(),
+        unreadable: frozenset[int] = frozenset(),
+        batch_size: int = 4,
+    ) -> None:
+        self.device = device
+        self.hooks = hooks or {}
+        self.truncated = truncated
+        self.unreadable = unreadable
+        self.batch_size = batch_size
+        self.batches: list[list[int]] = []
+        self.results: list[PageResult] = []
+
+    def read_pages(self, pages: Sequence[tuple[int, PageImage]]) -> list[PageResult]:
+        self.batches.append([number for number, _ in pages])
+        hook = self.hooks.get(len(self.batches))
+        if hook is not None:
+            hook()
+        results = [self._page(number, int(image[0, 0, 0])) for number, image in pages]
+        self.results.extend(results)
+        return results
+
+    def _page(self, number: int, gray: int) -> PageResult:
+        if number in self.unreadable:
+            return PageResult(number, decode_error=True)
+        heading, body = f"Heading {number}", f"page {number}\ngray {gray}"
+        return PageResult(
+            number,
+            blocks=(Block("heading", heading, 0, level=1), Block("paragraph", body, 1)),
+            truncated=number in self.truncated,
+            markdown=f"## {heading}\n\npage {number} gray {gray}",
+        )
+
+
+class FakeDocumentEngineFactory:
+    """Stands in for `scanscribe.load_document_engine`. Records every call and every engine."""
+
+    def __init__(
+        self,
+        device: str = "gpu:0",
+        hooks: dict[int, PageHook] | None = None,
+        error: BaseException | None = None,
+        truncated: frozenset[int] = frozenset(),
+        unreadable: frozenset[int] = frozenset(),
+        batch_size: int = 4,
+    ) -> None:
+        self.device = device
+        self.hooks = hooks
+        self.error = error
+        self.truncated = truncated
+        self.unreadable = unreadable
+        self.batch_size = batch_size
+        self.calls: list[str | None] = []
+        self.engines: list[FakeDocumentEngine] = []
+
+    def __call__(
+        self, device: str | None, *, on_device: Callable[[str], None] | None = None
+    ) -> FakeDocumentEngine:
+        self.calls.append(device)
+        if self.error is not None:
+            raise self.error
+        if on_device is not None:
+            on_device(device or self.device)
+        engine = FakeDocumentEngine(
+            device or self.device, self.hooks, self.truncated, self.unreadable, self.batch_size
+        )
+        self.engines.append(engine)
+        return engine
 
 
 # --- fixtures: small images and PDFs made in the tests, never book material -------------------

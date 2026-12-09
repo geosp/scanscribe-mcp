@@ -1,6 +1,6 @@
 # scanscribe-mcp
 
-MCP server that OCRs scanned PDFs and page-image folders into page-marked text with [scanscribe](https://github.com/geosp/scanscribe), on the GPU when available.
+MCP server that OCRs scanned PDFs and page-image folders into page-marked text or Markdown with [scanscribe](https://github.com/geosp/scanscribe), on the GPU when available.
 
 An agent starts an OCR **job**, follows its progress page by page, can cancel it, and fetches the text. The text comes back inline when it is short, in page ranges when it is long, by download URL over HTTP, or into a local file over stdio. Each page starts with a `--- Page N ---` line.
 
@@ -11,11 +11,23 @@ An agent starts an OCR **job**, follows its progress page by page, can cancel it
 Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/). Install exactly one OCR engine build:
 
 ```bash
-uv sync --extra gpu   # NVIDIA GPU (PaddlePaddle with CUDA 12.6)
-uv sync --extra cpu   # CPU only
+uv sync --extra gpu       # Paddle on an NVIDIA GPU (PaddlePaddle with CUDA 12.6)
+uv sync --extra cpu       # Paddle on the CPU only
+uv sync --extra docling   # Granite Docling on an NVIDIA GPU under Linux (PyTorch); see Docling below
 ```
 
-A plain `uv sync` installs the server without an engine. The server starts, but every job fails with a message that names the two commands above. The first job also downloads the OCR models, so it takes longer.
+uv refuses two of them together. A plain `uv sync` installs the server without an engine. A Paddle server starts, but every job fails with a message that names the commands above. The first job also downloads the OCR models, so it takes longer.
+
+## Docling
+
+`SCANSCRIBE_MCP_ENGINE=docling` runs every job with scanscribe's Granite Docling engine instead of Paddle. Docling reads whole pages, columns included, into headings, paragraphs, lists and tables, so a job can ask for `format=markdown`: each page starts with a `<!-- page N -->` line, then the page as Markdown. That suits tools that rebuild a chapter's structure, such as a study guide. `format=text` (the default) gives page-marked text, as Paddle does.
+
+- **Install:** `uv sync --extra docling`. A server set to `docling` without it refuses to start, naming the command.
+- **GPU only:** Docling runs only on an NVIDIA GPU under Linux, with no CPU fallback. Without a usable GPU every job fails with scanscribe's message; the server keeps running. `SCANSCRIBE_MCP_DEVICE` takes `gpu` or `gpu:N`.
+- **Options:** a Docling server refuses `lang` (Docling needs none) and `columns` above 1 (it reads columns itself), and `SCANSCRIBE_MCP_DEFAULT_COLUMNS` must stay 1. A Paddle server refuses `format=markdown`.
+- **Flagged pages:** a finished job lists `truncated_pages` (cut off at the model's output limit; the text may be incomplete) and `unreadable_pages` (the model's output couldn't be read; the page is empty). Check those pages in the source.
+- **Batches:** Docling reads up to 4 pages at a time. A cancel stops after the batch being read, and `SCANSCRIBE_MCP_PAGE_TIMEOUT_S` (600 s) times a whole batch, about 90 s at most on an RTX 3060 for pages that run to the output limit.
+- **Model:** the first job downloads the model's weights (about 1.2 GB) from Hugging Face into its cache (`HF_HOME`). Pages never leave the machine. With the model cached, `HF_HUB_OFFLINE=1` forbids any download.
 
 ## Use it from Claude Code (stdio)
 
@@ -65,20 +77,36 @@ The server listens on port 8302. Compose refuses to start without `SCANSCRIBE_MC
 Compose passes only these settings to the container, from `.env` or the shell:
 
 - always: `SCANSCRIBE_MCP_TOKEN`, `SCANSCRIBE_MCP_PUBLIC_BASE_URL`, `SCANSCRIBE_MCP_LANGS` (default `en`), and `SCANSCRIBE_MCP_DEVICE`, which defaults to `gpu:0` here, so a container that can't see the GPU fails its jobs instead of running them on the CPU;
-- when set: `SCANSCRIBE_MCP_DEFAULT_LANG`, `SCANSCRIBE_MCP_MAX_PAGES`, `SCANSCRIBE_MCP_PAGE_TIMEOUT_S`, `SCANSCRIBE_MCP_RETENTION_DAYS`, `SCANSCRIBE_MCP_MAX_FILE_BYTES`, `SCANSCRIBE_MCP_MAX_UPLOAD_BYTES`, `SCANSCRIBE_MCP_UPLOAD_LINK_TTL_S` and `SCANSCRIBE_MCP_UPLOAD_LINK_MAX_FILES`.
+- when set: `SCANSCRIBE_MCP_DEFAULT_LANG`, `SCANSCRIBE_MCP_MAX_PAGES`, `SCANSCRIBE_MCP_PAGE_TIMEOUT_S`, `SCANSCRIBE_MCP_RETENTION_DAYS`, `SCANSCRIBE_MCP_MAX_FILE_BYTES`, `SCANSCRIBE_MCP_MAX_UPLOAD_BYTES`, `SCANSCRIBE_MCP_UPLOAD_LINK_TTL_S` and `SCANSCRIBE_MCP_UPLOAD_LINK_MAX_FILES`;
+- with the Docling override, when set: `HF_HUB_OFFLINE` (see [below](#with-the-docling-engine)).
 
-Any other variable in `.env` doesn't reach the container; add it to `environment` in `docker-compose.yml`. The storage paths, the model cache and the port are fixed in the image.
+Any other variable in `.env` doesn't reach the container; add it to `environment` in `docker-compose.yml`. The storage paths, PaddleX's model cache and the port are fixed in the image; the Docling override sets the Hugging Face cache (`HF_HOME`).
 
 Two named volumes keep data across container restarts and rebuilds:
 
 | Volume | Mounted at | Holds |
 | --- | --- | --- |
 | `documents` | `/data` | Uploads and results (`/data/documents`) and job folders (`/data/work`), on one filesystem so uploaded images are hard-linked into job folders |
-| `models` | `/cache` | The OCR models PaddleX downloads at the first job (`/cache/paddlex`, about 130 MB for English), so later containers don't download them again |
+| `models` | `/cache` | The OCR models PaddleX downloads at the first job (`/cache/paddlex`, about 130 MB for English) and, with the Docling override, the Docling weights (`/cache/huggingface`, about 1.2 GB), so later containers don't download them again |
 
 `docker compose down` keeps both volumes; `docker compose down -v` deletes them, with every stored document.
 
 **A hung job.** When a page takes longer than `SCANSCRIBE_MCP_PAGE_TIMEOUT_S`, the server fails the job and exits with code 70, and `restart: unless-stopped` starts it again. The restart forgets jobs and upload links, which live in memory, so agents start the job again; stored documents stay. A healthcheck polls the HTTP port every 30 s.
+
+### With the Docling engine
+
+`docker-compose.docling.yml` builds the same image with the `docling` extra instead of `gpu`, tags it `scanscribe-mcp:docling`, and sets `SCANSCRIBE_MCP_ENGINE=docling` (see [Docling](#docling)). Port, token, volumes and the other settings are the Paddle service's.
+
+```bash
+DOCLING="-f docker-compose.yml -f docker-compose.docling.yml"
+docker compose $DOCLING up -d --build
+```
+
+- **Driver:** PyTorch's CUDA 13.2 libraries come inside the image, so the host needs NVIDIA driver 580 or later: CUDA 13.x runs on any R580+ driver through CUDA's minor version compatibility, and R595 is CUDA 13.2's own branch. `nvidia-smi` shows the driver version. Paddle's image needs only CUDA 12.6.
+- **Weights:** the model's weights (about 1.2 GB) are kept in `/cache/huggingface` on the `models` volume (`HF_HOME`), so only the first container downloads them. To fetch them before the first job: `docker compose $DOCLING run --rm scanscribe python -c "import scanscribe; scanscribe.load_document_engine(None)"`.
+- **Offline:** once the weights are cached, set `HF_HUB_OFFLINE=1` in `.env` and run `docker compose $DOCLING up -d`, which recreates the container with it (`docker compose restart` keeps the old settings); the container then never contacts Hugging Face, and a missing model fails the job with a message saying so.
+- **Removing the weights:** `docker compose $DOCLING run --rm scanscribe hf cache rm -y model/ibm-granite/granite-docling-v2-500m` (add `--dry-run` first to see what it would delete). Deleting the `models` volume removes them too, with Paddle's models.
+- **Switching engines:** both setups run the same `scanscribe` service, so switching recreates the container and forgets running jobs and upload links. Let jobs finish first. Stored documents stay.
 
 ## Tools
 
@@ -86,10 +114,10 @@ By default the server advertises its tools through discovery: a new client sees 
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `start_ocr_job` | exactly one of `input_path` (stdio), `upload_id` or `document` (HTTP); optional `lang`, `dpi`, `columns` | Checks the input and options and queues a job. Returns its `job_id` at once. From an `upload_id` the job takes the link's files and the link closes; starting again on the same `upload_id` reads the same files. A `document` is the id of an uploaded PDF or zip. |
-| `get_ocr_job` | `job_id`, `wait_s` (0-60, default 0) | The job's state, and for a running job its step, page, total, seconds on the current page and device. Returns as soon as the job ends, or after `wait_s`. |
-| `cancel_ocr_job` | `job_id` | Cancels a queued job at once, and a running job before its next page. A finished job keeps its state. |
-| `get_ocr_result` | `job_id`, optional `first_page`, `last_page`, `output_path` (stdio) | The text of a succeeded job. The whole text is inline when it fits in `SCANSCRIBE_MCP_MAX_INLINE_CHARS`. A page range is cut at a page boundary to fit, and the reply names the next `first_page`. Over HTTP the reply also has the result's document id and download URL. `output_path` (absolute, in an existing folder) writes the whole text to that file, replacing it. |
+| `start_ocr_job` | exactly one of `input_path` (stdio), `upload_id` or `document` (HTTP); optional `lang`, `dpi`, `columns` (Paddle), `format` (`text`, or `markdown` on Docling) | Checks the input and options and queues a job. Returns its `job_id` at once. From an `upload_id` the job takes the link's files and the link closes; starting again on the same `upload_id` reads the same files. A `document` is the id of an uploaded PDF or zip. |
+| `get_ocr_job` | `job_id`, `wait_s` (0-60, default 0) | The job's state, and for a running job its step, page, total, seconds on the current page and device. A succeeded Docling job adds `truncated_pages` and `unreadable_pages`. Returns as soon as the job ends, or after `wait_s`. |
+| `cancel_ocr_job` | `job_id` | Cancels a queued job at once, and a running job before its next page (on Docling, after the batch being read). A finished job keeps its state. |
+| `get_ocr_result` | `job_id`, optional `first_page`, `last_page`, `output_path` (stdio) | The text or Markdown of a succeeded job, with Docling's flagged pages. The whole text is inline when it fits in `SCANSCRIBE_MCP_MAX_INLINE_CHARS`. A page range is cut at a page boundary to fit, and the reply names the next `first_page`. Over HTTP the reply also has the result's document id and download URL. `output_path` (absolute, in an existing folder) writes the whole text to that file, replacing it. |
 | `create_upload_link` | optional `max_files` (1-200, default `SCANSCRIBE_MCP_UPLOAD_LINK_MAX_FILES`) | HTTP only. A short-lived, upload-only link, the `upload_id` that goes with it, and the curl commands to use it. |
 | `check_upload` | `upload_id`, `wait_s` (0-60, default 0) | HTTP only. The files that arrived, with names, sizes and document ids, and how many uploads are still in progress. Waits up to `wait_s` for a first file and for running uploads to end. |
 
@@ -98,7 +126,7 @@ By default the server advertises its tools through discovery: a new client sees 
 - **Input:** a folder is read as page images (`.png .jpg .jpeg .tif .tiff .bmp .webp`, not hidden), in natural file-name order (`p2` before `p10`). Any other file is read as a PDF.
 - **Uploads:** one link's files must be one PDF, one zip of page images, or page images with distinct names; hidden files and other files (`.DS_Store`, `Thumbs.db`) are skipped. A zip may hold only page images, in folders or not; its folders are dropped, so two pages may not share a name. Entries that leave the zip's folder, symbolic links and nested zips fail the job before any OCR.
 
-**One job at a time.** The OCR engine and the PDF renderer can't safely run twice in one process. So one worker thread runs the jobs, in the order they were started, and the others wait in the queue. The engine loads at the first job and again only when a job asks for a different language. Jobs live in memory, so a restart forgets them.
+**One job at a time.** The OCR engine and the PDF renderer can't safely run twice in one process. So one worker thread runs the jobs, in the order they were started, and the others wait in the queue. The engine loads at the first job and again only when a job asks for a different language (Paddle) or after an engine error. Jobs live in memory, so a restart forgets them.
 
 ## Configuration
 
@@ -106,6 +134,7 @@ Environment variables, also read from a `.env` file (see `.env.example`). The ki
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `SCANSCRIBE_MCP_ENGINE` | `paddle` | OCR engine of every job: `paddle`, or `docling` (needs the `docling` extra and an NVIDIA GPU on Linux; see [Docling](#docling)) |
 | `SCANSCRIBE_MCP_LANGS` | `en` | OCR languages a job may ask for, comma-separated |
 | `SCANSCRIBE_MCP_DEFAULT_LANG` | first of `LANGS` | Language of a job that names none |
 | `SCANSCRIBE_MCP_DEFAULT_DPI` | `200` | Resolution of PDF pages when a job names none |

@@ -1,0 +1,22 @@
+# scanscribe-mcp with the Granite Docling engine (Docling plan D3, R14, R15). An override of
+# docker-compose.yml: same service, port, volumes and token, another engine build.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.docling.yml up -d --build
+#
+# Needs an NVIDIA GPU, a driver recent enough for PyTorch's CUDA 13 build, and the NVIDIA
+# container toolkit. Switching between this and the Paddle setup recreates the container, which
+# forgets running jobs and upload links: let jobs finish first.
+
+services:
+  scanscribe:
+    build:
+      context: .
+      args:
+        EXTRA: docling
+    image: scanscribe-mcp:docling
+    environment:
+      SCANSCRIBE_MCP_ENGINE: docling
+      # The model's weights (about 1.2 GB) go to the models volume, so later containers reuse them.
+      HF_HOME: /cache/huggingface
+      # Set to 1 once the weights are cached, to forbid any download; passed only when set.
+      HF_HUB_OFFLINE:

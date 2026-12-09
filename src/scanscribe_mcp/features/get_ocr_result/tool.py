@@ -10,11 +10,25 @@ from fastmcp.tools import ToolResult
 from pydantic import Field
 
 from ...ocr_service import OcrService
-from ...results import reply, tool_errors
+from ...results import flagged_lines, flagged_pages, reply, tool_errors
+
+RANGES = """\
+The whole text comes back inline when it is short enough; otherwise ask for page ranges with \
+first_page and last_page. On the HTTP server the reply also has a download URL for the whole \
+text; on a local server, output_path saves it to a file. A range that is too long comes back cut \
+at a page boundary, and the reply names the next first_page."""
+
+DESCRIPTIONS = {
+    "paddle": "Get a succeeded job's page-marked text\n\nEach page starts with a "
+    "`--- Page N ---` line. " + RANGES,
+    "docling": "Get a succeeded job's text or Markdown\n\nIn text each page starts with a "
+    "`--- Page N ---` line, in Markdown with `<!-- page N -->`. " + RANGES + " truncated_pages "
+    "lists pages cut off at the model's output limit, unreadable_pages pages left empty.",
+}
 
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool()
+    @mcp.tool(description=DESCRIPTIONS[ocr.engine])
     async def get_ocr_result(
         job_id: Annotated[str, Field(description="The job_id of a succeeded job")],
         first_page: Annotated[
@@ -31,15 +45,6 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             ),
         ] = None,
     ) -> ToolResult:
-        """
-        Get a succeeded job's page-marked text
-
-        Each page starts with a `--- Page N ---` line. The whole text comes back inline when
-        it is short enough; otherwise ask for page ranges with first_page and last_page. On the
-        HTTP server the reply also has a download URL for the whole text; on a local server,
-        output_path saves it to a file. A range that is too long comes back cut at a page boundary,
-        and the reply names the next first_page.
-        """
         if output_path is not None:
             with tool_errors("get_ocr_result"):
                 ocr.check_local_paths("output_path")
@@ -49,14 +54,22 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                 )
             with tool_errors("get_ocr_result"):
                 path, chars = ocr.write_result(job_id, output_path)
-                total = len(ocr.succeeded_pages(job_id))
+                total = len(ocr.page_blocks(job_id))
+                flagged = flagged_pages(ocr.get_job(job_id))
             return reply(
-                [f"Wrote {total} pages ({chars} characters) to {path}."],
-                {"job_id": job_id, "output_path": str(path), "pages": total, "chars": chars},
+                [f"Wrote {total} pages ({chars} characters) to {path}.", *flagged_lines(flagged)],
+                {
+                    "job_id": job_id,
+                    "output_path": str(path),
+                    "pages": total,
+                    "chars": chars,
+                    **flagged,
+                },
             )
         with tool_errors("get_ocr_result"):
             result = ocr.result(job_id, first_page, last_page)
             document = ocr.result_document(job_id)
+            flagged = flagged_pages(ocr.get_job(job_id))
         limit = ocr.config.max_inline_chars
         structured: dict[str, Any] = {
             "job_id": job_id,
@@ -67,6 +80,7 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             "inline": result.text is not None,
             # The text itself, for clients that show the model only structured content.
             "text": result.text,
+            **flagged,
         }
         ways = ["ask for page ranges with first_page and last_page"]
         download: list[str] = []
@@ -84,12 +98,13 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                     f"Job {job_id}: {result.total_pages} pages, {result.chars} characters.",
                     *download,
                 ]
-                return reply(lines, structured, result.text)
+                return reply([*lines, *flagged_lines(flagged)], structured, result.text)
             lines = [
                 f"Job {job_id}: {result.total_pages} pages, {result.chars} characters, more than "
                 f"the {limit}-character inline limit, so no text is returned here.",
                 *download,
                 "To get it, " + ", or ".join(ways) + ".",
+                *flagged_lines(flagged),
             ]
             return reply(lines, structured)
         if result.text is None:
@@ -110,4 +125,4 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                 f"The range was cut at the {limit}-character inline limit; continue with "
                 f"first_page={result.next_first_page}."
             )
-        return reply(lines, structured, result.text)
+        return reply([*lines, *flagged_lines(flagged)], structured, result.text)
