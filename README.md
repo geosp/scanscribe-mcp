@@ -92,6 +92,21 @@ Two named volumes keep data across container restarts and rebuilds:
 
 **A hung job.** When a page takes longer than `SCANSCRIBE_MCP_PAGE_TIMEOUT_S`, the server fails the job and exits with code 70, and `restart: unless-stopped` starts it again. The restart forgets jobs and upload links, which live in memory, so agents start the job again; stored documents stay. A healthcheck polls the HTTP port every 30 s.
 
+### With the Docling engine
+
+`docker-compose.docling.yml` builds the same image with the `docling` extra instead of `gpu`, tags it `scanscribe-mcp:docling`, and sets `SCANSCRIBE_MCP_ENGINE=docling` (see [Docling](#docling)). Port, token, volumes and the other settings are the Paddle service's.
+
+```bash
+DOCLING="-f docker-compose.yml -f docker-compose.docling.yml"
+docker compose $DOCLING up -d --build
+```
+
+- **Driver:** PyTorch's CUDA 13.2 libraries come inside the image, so the host needs a driver that supports CUDA 13.2 or later; `nvidia-smi` shows the highest CUDA version the driver supports. Paddle's image needs only CUDA 12.6.
+- **Weights:** the model's weights (about 1.2 GB) are kept in `/cache/huggingface` on the `models` volume (`HF_HOME`), so only the first container downloads them. To fetch them before the first job: `docker compose $DOCLING run --rm scanscribe python -c "import scanscribe; scanscribe.load_document_engine(None)"`.
+- **Offline:** once the weights are cached, set `HF_HUB_OFFLINE=1` in `.env` and restart; the container then never contacts Hugging Face, and a missing model fails the job with a message saying so.
+- **Removing the weights:** `docker compose $DOCLING run --rm scanscribe hf cache rm model/ibm-granite/granite-docling-v2-500m`. Deleting the `models` volume removes them too, with Paddle's models.
+- **Switching engines:** both setups run the same `scanscribe` service, so switching recreates the container and forgets running jobs and upload links. Let jobs finish first. Stored documents stay.
+
 ## Tools
 
 By default the server advertises its tools through discovery: a new client sees only `search_tools`, `call_tool` and `get_instructions`, and reaches the six tools below by searching first (`get_instructions` carries the workflow guidance; over HTTP the initialize-time text also keeps the token rule). Set `MCP_TOOL_DISCOVERY=eager` (`--tool-discovery eager`) to advertise the full list as before. `MCP_TOOL_SEARCH_MAX_RESULTS` (default 5) caps one `search_tools` result set.
