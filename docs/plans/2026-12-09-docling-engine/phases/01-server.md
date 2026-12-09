@@ -35,6 +35,6 @@ Markdown jobs. Tests use fake engines only; CI still installs no extras.
 
 ### 3. Agent-facing text, tests and docs
 
-- [ ] 3.1 Make the server instructions and the start and result tools' descriptions follow the engine (`lang`, `columns`, formats, page markers, batch cancel). Verify: a test per engine on `get_instructions` and the tool descriptions.
+- [x] 3.1 Make the server instructions and the start and result tools' descriptions follow the engine (`lang`, `columns`, formats, page markers, batch cancel). Verify: a test per engine on `get_instructions` and the tool descriptions.
 - [x] 3.2 Add a fake document engine to `tests/fakes.py`; widen the guard to `torch`, `torchvision`, `transformers`, `docling_core` and `scanscribe.docling_engine` (R17). Verify: the guard test fails a session that imports one.
 - [ ] 3.3 README (engine setting, `format`, flagged pages, Docling's limits, batch timing) and `docs/ARCHITECTURE.md` (the `format` input, `.md` downloads as attachments). Verify: every check in AGENTS.md passes.

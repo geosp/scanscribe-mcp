@@ -328,3 +328,32 @@ def test_a_cancel_stops_after_the_batch(tmp_path: Path) -> None:
     assert job.state is JobState.CANCELLED
     time.sleep(0.05)
     assert factory.engines[0].batches == [[1, 2, 3, 4]]
+
+
+# --- agent-facing text follows the engine (task 3.1) -------------------------------------------
+
+
+@pytest.mark.parametrize("engine", ["paddle", "docling"])
+async def test_instructions_and_descriptions_follow_the_engine(tmp_path: Path, engine: str) -> None:
+    async with stdio_client(FakeDocumentEngineFactory(), engine=engine) as client:
+        detailed = (await client.call_tool("get_instructions", {})).structured_content
+        assert detailed is not None
+        text = detailed["result"]
+        search = await client.call_tool("search_tools", {"query": "ocr job result cancel"})
+        assert search.structured_content is not None
+        tools = {hit["name"]: hit for hit in search.structured_content["result"]}
+    start, result, cancel = (
+        str(tools[name]) for name in ("start_ocr_job", "get_ocr_result", "cancel_ocr_job")
+    )
+    if engine == "docling":
+        assert "Leave out lang and columns" in text and "<!-- page N -->" in text
+        assert "after the batch of up to 4 pages" in text and "truncated_pages" in text
+        assert "leave out lang and columns" in start and "format=markdown" in start
+        assert "<!-- page N -->" in result and "unreadable_pages" in result
+        assert "after the batch" in cancel
+    else:
+        assert "Optional: lang, dpi" in text and "before its next page" in text
+        assert "markdown" not in text.lower()
+        assert "writes only the text format" in start
+        assert "<!-- page" not in result
+        assert "before its next page" in cancel

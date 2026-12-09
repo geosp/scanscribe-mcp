@@ -12,9 +12,23 @@ from pydantic import Field
 from ...ocr_service import OcrService
 from ...results import flagged_lines, flagged_pages, reply, tool_errors
 
+RANGES = """\
+The whole text comes back inline when it is short enough; otherwise ask for page ranges with \
+first_page and last_page. On the HTTP server the reply also has a download URL for the whole \
+text; on a local server, output_path saves it to a file. A range that is too long comes back cut \
+at a page boundary, and the reply names the next first_page."""
+
+DESCRIPTIONS = {
+    "paddle": "Get a succeeded job's page-marked text\n\nEach page starts with a "
+    "`--- Page N ---` line. " + RANGES,
+    "docling": "Get a succeeded job's text or Markdown\n\nIn text each page starts with a "
+    "`--- Page N ---` line, in Markdown with `<!-- page N -->`. " + RANGES + " truncated_pages "
+    "lists pages cut off at the model's output limit, unreadable_pages pages left empty.",
+}
+
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool()
+    @mcp.tool(description=DESCRIPTIONS[ocr.engine])
     async def get_ocr_result(
         job_id: Annotated[str, Field(description="The job_id of a succeeded job")],
         first_page: Annotated[
@@ -31,15 +45,6 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             ),
         ] = None,
     ) -> ToolResult:
-        """
-        Get a succeeded job's page-marked text
-
-        Each page starts with a `--- Page N ---` line. The whole text comes back inline when
-        it is short enough; otherwise ask for page ranges with first_page and last_page. On the
-        HTTP server the reply also has a download URL for the whole text; on a local server,
-        output_path saves it to a file. A range that is too long comes back cut at a page boundary,
-        and the reply names the next first_page.
-        """
         if output_path is not None:
             with tool_errors("get_ocr_result"):
                 ocr.check_local_paths("output_path")
