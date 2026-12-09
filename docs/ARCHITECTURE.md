@@ -58,32 +58,32 @@ Callers' mistakes are raised as `ValueError` with a message meant for the caller
 
 scanscribe's engine swaps the process-wide `sys.stdout` while it runs, and pdfium isn't thread safe. So exactly one daemon thread, the worker, runs OCR, taking job ids from a `queue.Queue` in order. The tools run in the event loop and only read and change the job table, which guards every job with one lock and hands out copies.
 
-The engine comes from an injected factory with `scanscribe.load_engine`'s signature. Production passes `load_engine`, and the tests pass a fake. The worker keeps one engine:
+`SCANSCRIBE_MCP_ENGINE` picks the engine of every job: Paddle (`paddle`, the default) or Granite Docling (`docling`). The engine comes from an injected factory: `scanscribe.load_engine`'s signature for Paddle, `scanscribe.load_document_engine`'s for Docling. Production passes those functions, and the tests pass fakes. A Docling server checks at start-up, without importing anything, that the `docling` extra is installed, unless a factory is injected. The worker keeps one engine:
 
 - it loads the engine at the first job;
-- it drops the engine before loading one for another language;
+- it drops a Paddle engine before loading one for another language (Docling has no language);
 - it drops the engine after any error raised inside it.
 
 ## A job, step by step
 
-1. **`start_ocr_job`** checks that exactly one input was given, that local paths are allowed, and that `lang`, `dpi` and `columns` are within the configured limits. It checks that `input_path` exists. For a folder, it counts the page images and refuses more than `MAX_PAGES`. It also refuses the job if the queue is full or the server is stuck. Then the job is `queued`.
+1. **`start_ocr_job`** checks that exactly one input was given, that local paths are allowed, and that `lang`, `dpi`, `columns` and `format` are within the configured limits. A Paddle server takes only the `text` format; a Docling server refuses `lang` and `columns` above 1. It checks that `input_path` exists. For a folder, it counts the page images and refuses more than `MAX_PAGES`. It also refuses the job if the queue is full or the server is stuck. Then the job is `queued`.
 2. **The worker** takes the next queued job, skipping cancelled and expired ones, and marks it `running`. Everything below runs inside `redirect_stdout(sys.stderr)` and a catch-all.
 3. **`checking pages`:**
    - For a PDF, the worker reads every page's size and refuses a page larger than `MAX_PAGE_PIXELS` at the job's dpi, before anything is rendered.
    - Then `scanscribe.open_source` runs its pre-check, which reads every page once.
    - A source with more than `MAX_PAGES` pages fails here, so a refused input never loads the engine.
 4. **`loading engine`:** the engine is reused, or loaded through the factory, which reports the device.
-5. **`recognizing`:** `scanscribe.ocr_source` calls `on_page(n, total)` before each page. The worker records the page and its start time there, and raises to stop when the job was cancelled.
-6. **The end:** the pages are kept on the job, and `get_ocr_result` formats them as scanscribe's `format_pages` does.
+5. **`recognizing`:** `scanscribe.ocr_source` calls `on_page(n, total)` before each page. The worker records the page and its start time there, and raises to stop when the job was cancelled. On Docling, `scanscribe.extract_source` calls `on_page` as each page joins a batch of up to 4, then reads the batch, so the same code times and cancels a batch.
+6. **The end:** a Paddle job keeps its lines per page, and `get_ocr_result` formats them as scanscribe's `format_pages` does. A Docling job keeps each page rendered with its page marker in the job's format, exactly as `scanscribe.export_document` writes it, and the pages Docling flagged as truncated or unreadable.
    - An error from scanscribe fails the job with its message, after the input's server path is replaced by the caller's own name for it.
    - Any other error fails it with `OCR failed (<error class>)`.
    - Either way, the worker goes on to the next job.
 
-Cancelling sets a flag on the job. The worker checks it after the pre-check, after the engine loads, and before each page.
+Cancelling sets a flag on the job. The worker checks it after the pre-check, after the engine loads, and before each page; on Docling that means before each batch.
 
 ## The watchdog
 
-A second thread checks the running job every second. It times the `checking pages` step, and then each page from when the job reaches it until the next page is ready, which covers page 1's render. It doesn't time the engine load, because a first run downloads models. When one of these passes `PAGE_TIMEOUT_S`, the watchdog:
+A second thread checks the running job every second. It times the `checking pages` step, and then each page from when the job reaches it until the next page is ready, which covers page 1's render. It doesn't time the engine load, because a first run downloads models. On Docling the gap between two pages covers a whole batch (about 90 s at most on an RTX 3060), and the error names the batch's pages. When one of these passes `PAGE_TIMEOUT_S`, the watchdog:
 
 - fails the job, naming the timeout;
 - fails every queued job with a request to restart the server;
@@ -135,11 +135,11 @@ A zip is checked from its central directory before anything is written. Its entr
 ## Storage
 
 ```text
-OUTPUT_DIR/<uuid4 hex>/<filename>   an upload, or a result ocr-<job id>.txt
+OUTPUT_DIR/<uuid4 hex>/<filename>   an upload, or a result ocr-<job id>.txt (.md for Markdown)
 OUTPUT_DIR/<uuid4 hex>/meta.json    kind, created, and for a result: job id, options, page count
 ```
 
-Over HTTP the worker saves each succeeded job's text as `ocr-<job id>.txt` before it marks the job succeeded; `get_ocr_result` returns the document id and URL. `meta.json` never holds text. A purge thread deletes documents older than `RETENTION_DAYS` once an hour, also while no job runs, except documents a queued or running job reads. Over stdio there is no store: results stay in memory and nothing is written but `output_path`.
+Over HTTP the worker saves each succeeded job's text as `ocr-<job id>.txt`, or `ocr-<job id>.md` for a Markdown job, before it marks the job succeeded; `get_ocr_result` returns the document id and URL. `meta.json` never holds text. A purge thread deletes documents older than `RETENTION_DAYS` once an hour, also while no job runs, except documents a queued or running job reads. Over stdio there is no store: results stay in memory and nothing is written but `output_path`.
 
 ## Security model
 
@@ -160,6 +160,7 @@ Over HTTP the threat is an untrusted client or uploader, and uploaded files buil
 | Too many pages or jobs | `MAX_PAGES` at start and after the pre-check; `MAX_QUEUED`; `UPLOAD_LINK_MAX_ACTIVE` |
 | A page that hangs the engine | The watchdog fails the job and the process exits, so its supervisor restarts it |
 | Guessing download URLs | Random uuid4 ids; the file name must match too |
+| Markdown results carrying markup into a browser | Results download as attachments (`text/markdown` or `text/plain`), never rendered inline; `format` takes only `text` or `markdown` |
 | Server paths, book text or tokens leaking through errors and logs | Errors name the caller's own files; every server folder is scrubbed; logs carry ids, kinds, sizes, counts and error classes; uvicorn's access log is off |
 | Two servers sharing `WORK_DIR` and deleting each other's job folders | The `flock` on `WORK_DIR` |
 
@@ -176,9 +177,9 @@ The kit configures logging to stderr. Logs carry job ids, input kinds, sizes, pa
 
 ## Tests
 
-Every test runs on the base install: no GPU and no PaddlePaddle.
+Every test runs on the base install: no GPU, no PaddlePaddle and no PyTorch. A guard fails the session if Paddle, PyTorch, Transformers, docling-core or scanscribe's Docling adapter was imported.
 
-- **Fakes:** `tests/fakes.py` holds the fake engine and factory, a clock that moves only when a test says so, and builders for small images and PDFs. No book material is used.
+- **Fakes:** `tests/fakes.py` holds the fake Paddle and Docling engines and their factories, a clock that moves only when a test says so, and builders for small images and PDFs. No book material is used.
 - **Tools:** tool tests use a real `fastmcp.Client` against the in-process server.
 - **HTTP:** `tests/http_helpers.py` runs the HTTP server's ASGI app in process, with an MCP client and an `httpx` client; multipart bodies are built by hand so a test can send them in chunks. `tests/http_launcher.py` runs the real server in a subprocess, for the watchdog's exit, the access-log check, and uploads with the real `curl` (`tests/test_http_curl.py`). Zips, PDFs and images are built by the tests.
-- **Engine guard:** `tests/paddle_guard.py` fails the session if `paddle` or `paddleocr` was imported.
+- **Engine guard:** `tests/paddle_guard.py` fails the session if `paddle`, `paddleocr`, `torch`, `torchvision`, `transformers`, `docling_core` or `scanscribe.docling_engine` was imported.

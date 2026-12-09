@@ -1,6 +1,6 @@
 # scanscribe-mcp
 
-MCP server that OCRs scanned PDFs and page-image folders into page-marked text with [scanscribe](https://github.com/geosp/scanscribe), on the GPU when available.
+MCP server that OCRs scanned PDFs and page-image folders into page-marked text or Markdown with [scanscribe](https://github.com/geosp/scanscribe), on the GPU when available.
 
 An agent starts an OCR **job**, follows its progress page by page, can cancel it, and fetches the text. The text comes back inline when it is short, in page ranges when it is long, by download URL over HTTP, or into a local file over stdio. Each page starts with a `--- Page N ---` line.
 
@@ -11,11 +11,23 @@ An agent starts an OCR **job**, follows its progress page by page, can cancel it
 Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/). Install exactly one OCR engine build:
 
 ```bash
-uv sync --extra gpu   # NVIDIA GPU (PaddlePaddle with CUDA 12.6)
-uv sync --extra cpu   # CPU only
+uv sync --extra gpu       # Paddle on an NVIDIA GPU (PaddlePaddle with CUDA 12.6)
+uv sync --extra cpu       # Paddle on the CPU only
+uv sync --extra docling   # Granite Docling on an NVIDIA GPU under Linux (PyTorch); see Docling below
 ```
 
-A plain `uv sync` installs the server without an engine. The server starts, but every job fails with a message that names the two commands above. The first job also downloads the OCR models, so it takes longer.
+uv refuses two of them together. A plain `uv sync` installs the server without an engine. A Paddle server starts, but every job fails with a message that names the commands above. The first job also downloads the OCR models, so it takes longer.
+
+## Docling
+
+`SCANSCRIBE_MCP_ENGINE=docling` runs every job with scanscribe's Granite Docling engine instead of Paddle. Docling reads whole pages, columns included, into headings, paragraphs, lists and tables, so a job can ask for `format=markdown`: each page starts with a `<!-- page N -->` line, then the page as Markdown. That suits tools that rebuild a chapter's structure, such as a study guide. `format=text` (the default) gives page-marked text, as Paddle does.
+
+- **Install:** `uv sync --extra docling`. A server set to `docling` without it refuses to start, naming the command.
+- **GPU only:** Docling runs only on an NVIDIA GPU under Linux, with no CPU fallback. Without a usable GPU every job fails with scanscribe's message; the server keeps running. `SCANSCRIBE_MCP_DEVICE` takes `gpu` or `gpu:N`.
+- **Options:** a Docling server refuses `lang` (Docling needs none) and `columns` above 1 (it reads columns itself), and `SCANSCRIBE_MCP_DEFAULT_COLUMNS` must stay 1. A Paddle server refuses `format=markdown`.
+- **Flagged pages:** a finished job lists `truncated_pages` (cut off at the model's output limit; the text may be incomplete) and `unreadable_pages` (the model's output couldn't be read; the page is empty). Check those pages in the source.
+- **Batches:** Docling reads up to 4 pages at a time. A cancel stops after the batch being read, and `SCANSCRIBE_MCP_PAGE_TIMEOUT_S` (600 s) times a whole batch, about 90 s at most on an RTX 3060 for pages that run to the output limit.
+- **Model:** the first job downloads the model's weights (about 1.2 GB) from Hugging Face into its cache (`HF_HOME`). Pages never leave the machine. With the model cached, `HF_HUB_OFFLINE=1` forbids any download.
 
 ## Use it from Claude Code (stdio)
 
@@ -86,10 +98,10 @@ By default the server advertises its tools through discovery: a new client sees 
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `start_ocr_job` | exactly one of `input_path` (stdio), `upload_id` or `document` (HTTP); optional `lang`, `dpi`, `columns` | Checks the input and options and queues a job. Returns its `job_id` at once. From an `upload_id` the job takes the link's files and the link closes; starting again on the same `upload_id` reads the same files. A `document` is the id of an uploaded PDF or zip. |
-| `get_ocr_job` | `job_id`, `wait_s` (0-60, default 0) | The job's state, and for a running job its step, page, total, seconds on the current page and device. Returns as soon as the job ends, or after `wait_s`. |
-| `cancel_ocr_job` | `job_id` | Cancels a queued job at once, and a running job before its next page. A finished job keeps its state. |
-| `get_ocr_result` | `job_id`, optional `first_page`, `last_page`, `output_path` (stdio) | The text of a succeeded job. The whole text is inline when it fits in `SCANSCRIBE_MCP_MAX_INLINE_CHARS`. A page range is cut at a page boundary to fit, and the reply names the next `first_page`. Over HTTP the reply also has the result's document id and download URL. `output_path` (absolute, in an existing folder) writes the whole text to that file, replacing it. |
+| `start_ocr_job` | exactly one of `input_path` (stdio), `upload_id` or `document` (HTTP); optional `lang`, `dpi`, `columns` (Paddle), `format` (`text`, or `markdown` on Docling) | Checks the input and options and queues a job. Returns its `job_id` at once. From an `upload_id` the job takes the link's files and the link closes; starting again on the same `upload_id` reads the same files. A `document` is the id of an uploaded PDF or zip. |
+| `get_ocr_job` | `job_id`, `wait_s` (0-60, default 0) | The job's state, and for a running job its step, page, total, seconds on the current page and device. A succeeded Docling job adds `truncated_pages` and `unreadable_pages`. Returns as soon as the job ends, or after `wait_s`. |
+| `cancel_ocr_job` | `job_id` | Cancels a queued job at once, and a running job before its next page (on Docling, after the batch being read). A finished job keeps its state. |
+| `get_ocr_result` | `job_id`, optional `first_page`, `last_page`, `output_path` (stdio) | The text or Markdown of a succeeded job, with Docling's flagged pages. The whole text is inline when it fits in `SCANSCRIBE_MCP_MAX_INLINE_CHARS`. A page range is cut at a page boundary to fit, and the reply names the next `first_page`. Over HTTP the reply also has the result's document id and download URL. `output_path` (absolute, in an existing folder) writes the whole text to that file, replacing it. |
 | `create_upload_link` | optional `max_files` (1-200, default `SCANSCRIBE_MCP_UPLOAD_LINK_MAX_FILES`) | HTTP only. A short-lived, upload-only link, the `upload_id` that goes with it, and the curl commands to use it. |
 | `check_upload` | `upload_id`, `wait_s` (0-60, default 0) | HTTP only. The files that arrived, with names, sizes and document ids, and how many uploads are still in progress. Waits up to `wait_s` for a first file and for running uploads to end. |
 
@@ -98,7 +110,7 @@ By default the server advertises its tools through discovery: a new client sees 
 - **Input:** a folder is read as page images (`.png .jpg .jpeg .tif .tiff .bmp .webp`, not hidden), in natural file-name order (`p2` before `p10`). Any other file is read as a PDF.
 - **Uploads:** one link's files must be one PDF, one zip of page images, or page images with distinct names; hidden files and other files (`.DS_Store`, `Thumbs.db`) are skipped. A zip may hold only page images, in folders or not; its folders are dropped, so two pages may not share a name. Entries that leave the zip's folder, symbolic links and nested zips fail the job before any OCR.
 
-**One job at a time.** The OCR engine and the PDF renderer can't safely run twice in one process. So one worker thread runs the jobs, in the order they were started, and the others wait in the queue. The engine loads at the first job and again only when a job asks for a different language. Jobs live in memory, so a restart forgets them.
+**One job at a time.** The OCR engine and the PDF renderer can't safely run twice in one process. So one worker thread runs the jobs, in the order they were started, and the others wait in the queue. The engine loads at the first job and again only when a job asks for a different language (Paddle) or after an engine error. Jobs live in memory, so a restart forgets them.
 
 ## Configuration
 
