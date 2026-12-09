@@ -253,6 +253,6 @@ links. Rollback: start with `docker-compose.yml` alone; remove the ~1.2 GB weigh
 | Phase | Title | Status | Tasks |
 | --- | --- | --- | --- |
 | 01 | Pin bump and Docling in the server | done | 11/11 |
-| 02 | Docling image and GPU check | in-progress | 4/4 |
+| 02 | Docling image and GPU check | impl-reviewed | 4/4 |
 
 ## Decision log
