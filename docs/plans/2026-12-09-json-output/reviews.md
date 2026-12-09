@@ -17,3 +17,5 @@ Raw report: docs/reviews/2026-12-09-json-output/raw/design-review-01-codebase-fi
 | N2 | Nit | codebase fit | R14: tools are found through search_tools (dynamic discovery), not a tool list | fixed: R14 scenario uses search_tools |
 | N3 | Nit | codebase fit | R6/D3: whole result whose page 1 alone exceeds the limit is unspecified | fixed: R6 page-1-too-long scenario, task 2.5 |
 | N4 | Nit | codebase fit | 1.4/3.1: application/json also applies to uploaded .json files; note it in ARCHITECTURE | fixed: task 3.1 |
+
+## 2026-12-09 · approved · plan (phase 01)
