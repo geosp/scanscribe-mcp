@@ -1,66 +1,160 @@
-# impl-review · phase 01 · round 2 · scope lens
+Review of phase 02 scope lens.
 
-- Reviewed revision: `a54c5b3`; diff base `14529a1`.
-- Coordinator note: reviewer sandbox denied `git`/`pytest`; static review. Verdict `changes-requested` — one NEW Major (F1: ambient cases are tautological about the conftest→global provenance; a silent `pytest_configure` break would false-green an eager run) and one overclaiming docstring; all other round-1 scope items (Major 2, Nits 1,2,4,5,6) verified fixed; no phase-02/03 over-delivery. Saved verbatim.
+Scope of review: `git diff 48e9e2a..588fde2` (frozen committed revision). Requirements in scope:
+R1, R2, R3, R5, R6, R8, R9; Decisions D1–D6; phase tasks 1.1–4.4. Lens: does each mechanism
+hold at the scope the plan promises, and do parts correct alone stay correct together.
+
+What holds up well (checked, not findings): the kit `OutputValidationMiddleware` skips
+`is_error` results (`.venv/.../mcp_service_kit/validation.py:159`), so the new *returned* coded
+error results (`isError:true` + `structuredContent.error`) pass through untouched and never collide
+with the models' `extra="forbid"` success schema — the two mechanisms are individually sound and
+stay sound together (D2/notes#D2 verified against the real middleware). `reply()` dumps
+`mode="json", exclude_unset=True, by_alias=True` and takes `message` from the dump, so the `schema`
+alias, present-nulls and absent-keys reproduce the old inline dicts key-for-key; the R6 golden
+(`tests/fixtures/replies.json`, committed in `2711a5d` *before* the model change in `902b0ae`) is
+replayed against the new builders over both engines and both stdio/http transports
+(`tests/contract_fixtures.py:297-304`). The `input`/`state`/`step` enums, the `state is JobState.*`
+comparison change, `finish()`/`tool_errors` success-vs-error routing, and the per-code direct/proxied
+and bearer/hidden-tool parities are each exercised. Findings below.
 
 ---
 
-Reviewed revision: `a54c5b3` (working tree read directly). Diff base `14529a1`. **Static only** — the sandbox denies `git` and `pytest`, so I could not execute the suite or `git diff`; I read every cited file in the checked-out tree (the brief states `a54c5b3` == HEAD `810d5b6` for code; the later commit adds only review markdown, which I ignored). All findings cite code I opened.
+F1 | Major | D4 + R5 + task 3.2 | shared error mapper maps every `ValueError` (not only `ToolProblem`
+subclasses) to a coded envelope with an `invalid_arguments` fallback, so an *unmapped* caller-facing
+failure is mislabelled as an argument error instead of staying text-only | Fix
 
-## Server-building inventory
+- Location: `src/scanscribe_mcp/results.py:58-74` — `_error_result` keys on
+  `isinstance(exc, ValueError)` (line 60) and picks the code with
+  `getattr(exc, "code", "invalid_arguments")` (line 62-63). The base `ToolProblem.code` is itself
+  `"invalid_arguments"` (`src/scanscribe_mcp/errors.py:17`).
+- Requirement/decision: D4 says "One shared mapper … *catches the mapped classes* … Unmapped
+  exceptions keep the text-only `<tool> failed (<Class>)` shape." notes#D4 enumerates the coded set
+  as "every synchronous, caller-facing `ValueError`." Task 3.2: "Keep unmapped failures text-only
+  through `tool_errors`." The plan's premise is that the mapper distinguishes the coded subclasses
+  from unmapped failures; the implementation does not — it treats the whole `ValueError` domain as
+  coded.
+- Concrete failure scenario (reachable today): HTTP server at its active-upload-link limit. A client
+  opens links up to `max_links`, then calls `create_upload_link`. `OcrService` calls
+  `UploadLinks.create()`, which is unchanged and still raises a **bare** `ValueError`:
+  `"too many open upload links; wait for some to expire"` (`src/scanscribe_mcp/uploads.py:96-99`).
+  That exception is raised inside `create_upload_link`'s guarded body
+  (`src/scanscribe_mcp/features/create_upload_link/tool.py:41`) and reaches `_error_result`. Wrong
+  outcome: the client receives `isError:true` with `error.code == "invalid_arguments"` and the text in
+  `error.message`, i.e. a *permanent caller-fault* code, for what is actually a retryable rate limit
+  ("wait for some to expire"). D4's code table has no code for this, and a client told "don't parse
+  text, branch on code" cannot distinguish "back off and retry" from "fix your arguments and never
+  retry." Before the change this case was text-only `ToolError` (no misleading code).
+- Second failure scenario (the plan's own mitigated risk, not covered): a reply model drifting from
+  what a tool sends is planned to surface as `output_validation_failed` on the *success* reply
+  (plan Risks, first bullet). But if the drift breaks model **construction** — e.g. a future/added
+  `input` kind outside `INPUT_KINDS`, or any field type the model can't hold — then
+  `job_reply(...)`/`OcrResultReply(...)` raises a `pydantic_core.ValidationError`, which **is a
+  `ValueError` subclass** (verified: `issubclass(ValidationError, ValueError) == True` on the pinned
+  pydantic 2.14.4). `tool_errors` catches it and returns `code:"invalid_arguments"` with the pydantic
+  message (e.g. `Input should be 'folder', 'file', 'pdf', 'zip' or 'images'`). The drift never
+  becomes a success for the kit validator to flag, and a *server-side* modeling bug is reported to
+  the client as a bad-argument mistake. The plan's stated mitigation does not fire at this scope.
+- Evidence: `results.py:60-63`; `uploads.py:96-99`; `errors.py:17`; the R22 "text-only, log by class"
+  guarantee only protects the non-`ValueError` branch (`results.py:73-74`). `test_the_code_set_is_the_documented_one_and_unique`
+  (`tests/test_errors.py:289-308`) enumerates 11 codes and there is none for the link limit; the
+  only "unmapped" test drives a `RuntimeError` (`tests/test_errors.py:237-258`), never a bare
+  `ValueError`, so this whole `ValueError`-but-uncoded domain is untested.
+- Test that would expose it: an HTTP test that fills the upload-link table to `max_links` (or
+  lowers it to 0/1) and calls `create_upload_link`, asserting the result is **either** a dedicated
+  code **or** a text-only error (`structured_content is None`) — i.e. not `error.code ==
+  "invalid_arguments"`; and a model-construction drift test that monkeypatches a tool to hand the
+  reply builder a field value the model rejects, asserting the client does not get a caller-fault
+  `invalid_arguments` code.
+- Why it is a scope mismatch: the plan promised the code-assignment scope = the coded `ToolProblem`
+  subclasses, with everything else text-only; the implementation's code-assignment scope = all
+  `ValueError`s. Proposed action: Fix — either key the mapper on `isinstance(exc, ToolProblem)` so a
+  bare/`ValidationError` falls to the text-only branch, or give the link-limit a real code (D4
+  permits adding codes) and route `create()` through a `ToolProblem`. Contest is open only if the
+  team accepts a generic `invalid_arguments` for a retryable limit and documents it.
 
-Every site that starts/serves an MCP server to a client:
+---
 
-| # | Site (file:line) | Kind | Honors `discovery.mode`? | Matters for R10? |
-|---|---|---|---|---|
-| 1 | `tests/service_helpers.py:95` `stdio_client` | in-process stdio | Yes — `tool_discovery or discovery.mode` (`:103`) | Yes |
-| 2 | `tests/http_helpers.py:71` `http_server` / `:35` `http_config` | in-process ASGI | Yes (`:51`, passed through `:80`) | Yes |
-| 3 | `tests/http_helpers.py:179` `http_process` | subprocess (HTTP) | Yes — appends `--tool-discovery discovery.mode` when flag absent (`:185-186`) | Yes |
-| 4 | `tests/test_stdio.py:22` `StdioSession` | subprocess (stdio) | Yes — appends `--tool-discovery discovery.mode` (`:26-27`) | Yes |
-| 5 | `tests/test_tools.py:47` `make_client` | in-process | Yes (`:59`) | Yes |
-| 6 | `tests/validator_probe.py:67` + `validator_probe_launcher.py` | throwaway probe (in-memory + stdio) | Explicit `mode` always passed by `test_validator_probe.py:41,50` | Probe for task 3.1, not a production server; runs both modes explicitly |
+F2 | Major | R2 scenario 2 + task 4.3 | the distinctive JSON "cut at the inline limit" reply —
+`schema` present together with a non-null `next_first_page` and an inline `text` — is never produced
+by any edge fixture, so R2's JSON-cut scenario is validated only in its degenerate form | Fix
 
-Servers built but that never serve `tools/list` to a client (discovery is moot; no false-green vector): `test_docling.py:60` (run→`SystemExit`), `:76-79`/`:341` (`check_engine_installed`), `test_http_auth.py:45` (run→exit), `:56` (`validate_configuration`), `test_kit_adoption.py:27` (`create_mcp_middleware` only). These build config only and are correctly mode-agnostic.
+- Location: edge fixtures `tests/contract_fixtures.py:212-221` (`docling_result_json`),
+  `:261-274` (`http_result_json`), and `tests/test_contract.py:416-426` and `:479-493`
+  (`_edge_payloads`). Every docling-JSON case is requested **whole** (`first_page`/`last_page` both
+  `None`).
+- Requirement: R2 — "Given a JSON job cut at the inline limit, when its paged reply is checked, then
+  it validates, including `next_first_page` and `schema`." Task 4.3 lists "JSON job cut at the limit"
+  as a fixture to validate.
+- Why the combination is reachable but untested: `OcrService._json_result`
+  (`src/scanscribe_mcp/ocr_service.py:694-720`) returns a **partial** inline document with
+  `text` present and `next_first_page` set whenever at least one JSON page fits the inline limit
+  (`count>0`); a JSON *range* request also yields that shape. In every fixture the inline limit is
+  200 chars — too small for even one JSON page — so `count==0`, and the captured reply is the
+  degenerate `text:null, next_first_page:null, inline:false` (see
+  `tests/fixtures/replies.json` `docling_result_json` / `http_result_json`). Thus no fixture ever
+  puts a non-null `next_first_page` and an inline `text` on the same reply as `schema`. The negative
+  mutation check (`test_a_stray_field_makes_a_reply_fail_its_schema`,
+  `tests/test_contract.py:544-552`) also picks a non-JSON read reply (`"text" in payload`), so the
+  JSON-cut path is untested on both the positive and the mutation side.
+- Concrete failure scenario: a JSON job whose single page's `json_document` exceeds the fixture limit
+  produces `text:null` — so a genuine regression that, say, dropped `next_first_page` or mis-typed it
+  specifically on the partial/cut JSON reply would be invisible to `test_every_edge_reply_validates_against_its_advertised_schema`,
+  because no fixture takes that code path.
+- Evidence: plan R2 scenario 2 wording "its paged reply … including `next_first_page` and `schema`";
+  the two json fixtures both show `next_first_page: null`. Note the alternative reading — that "cut
+  at the inline limit" is satisfied by the whole-request "over the inline limit, no text" reply,
+  which is captured and does carry `schema` and a `next_first_page` key (null) — which is why this
+  can be downgraded to Nit if the team reads the scenario that way.
+- Test that would expose it: a docling fake with a `max_inline_chars` large enough for 1–2 JSON pages
+  to fit, requested whole (or as a range), asserting `text is not None and next_first_page is not None
+  and "schema" in structured` and `jsonschema.validate` of that reply.
+- Proposed action: Fix (add the partially-fitting JSON edge to the fixture set) — Contest only under
+  the degenerate reading above.
 
-**No server-building site that serves tools to a client ignores `discovery.mode`.** The round-1 Nit 1 inline-`AppConfig()` site is gone (see below).
+---
 
-## Round-1 fix verification
+F3 | Nit | R6 + task 1.2 (parity scope) | the parity fixtures do not pin or assert the discovery mode
+they were recorded in, so a mode-dependent content change would not be caught by re-recording.
+`capture()` uses the ambient `discovery.mode` (`tests/contract_fixtures.py:96`) and
+`tests/fixtures/replies.json` carries no mode stamp. Content of a direct call is mode-independent, so
+the golden (recorded in `dynamic`) still matches an eager re-capture. Why Nit: parity is by
+construction independent of mode; nothing guards that assumption, but nothing breaks today either.
+Contest / optional.
 
-- **Major 1 — fixed for the harness/launcher half, NOT for the conftest→global half.** Four AMBIENT no-flag cases now exist, one per helper harness: `test_ambient_in_process_stdio` (`test_discovery_switch.py:81`), `test_ambient_in_process_http` (`:89`), `test_ambient_stdio_subprocess` (`:97`), `test_ambient_http_subprocess` (`:110`); each asserts `check_catalog(..., eager=discovery.mode=="eager")`. A harness/launcher that ignores the global **would fail** an eager run (e.g. if `stdio_client` dropped `or discovery.mode`, the eager assertion sees a dynamic catalog and fails). But each ambient assertion's *expected* value is `discovery.mode`, which is also what the harness reads — the check is **tautological about the global's provenance**: a conftest→global break (`pytest_configure` at `conftest.py:26-27` removed, renamed, or made a no-op) leaves `discovery.mode` at its `dynamic` default, all four ambient cases still pass, and `pytest --tool-discovery eager` **false-greens** as dynamic. See Finding F1.
-- **Major 2 — fixed.** `notes.md:191-193` now prescribes `pytest --tool-discovery eager` and explicitly warns "Not `MCP_TOOL_DISCOVERY=eager`: … the environment is not a channel (D5)". The only remaining `MCP_TOOL_DISCOVERY` string is that negative; no reference instructs a future engineer to use the env channel.
-- **Nit 1 — fixed.** `tests/test_upload_tools.py:88-93` `test_upload_tools_need_http` now builds the server through `stdio_client()` (the mode-honoring harness); no inline `AppConfig()` server remains.
-- **Nit 2 — fixed (docstring).** `test_discovery_switch.py:1-11` now states "every harness the suite builds a client against" and describes explicit + ambient "for each of the in-process and subprocess harnesses", matching the 4+4 cases. (Caveat: the docstring's `:9-10` claim about the conftest→global link overpromises — see F1.)
-- **Nit 4 — fixed.** Both production launchers now lower-case/validate via the kit lowercaser: `tests/stdio_launcher.py:29` and `tests/http_launcher.py:33` call `discovery.parse_mode(sys.argv)` (`discovery.py:35-46`).
-- **Nit 5 — fixed.** `notes.md:194-198` records both green runs: "`dynamic` (default) and `--tool-discovery eager`, 344 tests each, 2026-12-11".
-- **Nit 6 — fixed.** `notes.md:85-88` now reads "the environment now runs kit 0.4.0" (no "still runs 0.3.0").
+---
 
-## Scope creep check (phase 02/03 leakage)
+F4 | Nit | R3 + R2 (server-side enforcement) | proxied (`call_tool`) success results are not
+server-validated by the kit middleware, because it skips reserved tool names by outer name
+(`.venv/.../mcp_service_kit/validation.py:146`). If a reply model ever drifts, a *direct* typed call
+would surface `output_validation_failed` while a *proxied* call to the same tool could return the raw
+drifted payload — a divergence from R3 "a proxied call must equal a direct call" that is untested. I
+could not fully verify the kit's inner dispatch (whether `call_tool`'s inner call re-enters the
+middleware chain), so I report it as a Nit per instructions. Correct replies are equal on both paths
+and that parity *is* tested (`test_a_proxied_call_equals_the_direct_call`), and using the kit "as-is"
+is a stated non-goal. Proposed action: Contest (kit-owned), or add a drift-parity test that breaks
+one reply shape and asserts both paths agree.
 
-Confirmed **clean**:
-- `grep src/` for `output_schema=`: no production `@mcp.tool()` carries it (`start_ocr_job/tool.py:34`, `get_ocr_job:19`, `cancel_ocr_job:27`, `get_ocr_result:46`, `create_upload_link:18`, `check_upload:20` — all plain decorators). No `outputSchema` derivation in `src/`.
-- `ToolResult` hits in `src/` are all **pre-existing** (the `results.reply()` helper at `results.py:11,114,124` and the six `-> ToolResult` return annotations) — not new typed replies. `validator_probe.py`'s `ToolResult`/`output_schema` are a test-only throwaway (task 3.1), out of scope by design.
-- No error-code envelope / coded exceptions in `src/` (`grep` for `unknown_job|needs_http|"code"|error_code|invalid_arguments|…` → only an unrelated HTML `<code>` tag in `upload_page.html:74`).
-- `src/.../models.py` absent; `src/.../results.py` still in its original location (not relocated); `docs/tool-contracts.md` absent (phase 03 not started).
+---
 
-Phase 01 is a behavior-neutral kit upgrade + test-harness switch only. `pyproject.toml:9-10` pins `fastmcp>=4.2.4,<4.3` + kit `@v0.4.0`; `uv.lock:1297-1299` resolves kit `0.4.0` (rev v0.4.0) and `uv.lock:718-719` fastmcp `4.2.4` (inside the window) — task 1.1 consistent.
+F5 | Nit | task 3.2 / results.py | two small mapper-scope residuals: (a) the `isinstance(exc,
+ToolError)` branch (`results.py:70-72`) is now effectively unreachable in production because no
+service tool raises `ToolError` any more (all converted to typed `ToolProblem`s; grep of
+`features/**` finds none) — it is exercised only on the throwaway `tests/error_probe.py` server; (b)
+`finish()`'s `assert call.result is not None` (`results.py:80`) runs *outside* `tool_errors`, so a
+tool that sets neither result nor raises would escape the mapper as a raw `AssertionError` rather
+than the text-only `<tool> failed` shape. Neither changes observable behavior today. Contest /
+optional.
 
-## Under/over-delivery vs R10
+---
 
-**No over-delivery** into phase 02/03. **Under-delivery:** R10's pre-check is *demonstrated* end-to-end (all client-serving harnesses honor `discovery.mode`; explicit-flip and ambient-harness-wiring cases exist), and the whole-suite scope is structurally reached — **but the guard does not enforce its own provenance link**: a silent conftest→global break makes an eager run a false-green, which is the precise failure R10's ambient cases exist to prevent, and which the new file docstring claims is impossible.
+Scope items checked and found consistent (no finding): queue-full is a per-server limit surfaced as
+`queue_full` with `details.max_queued` and matched direct/proxied
+(`tests/test_errors.py:85-105`, `tests/test_contract.py:611-635`); the upload-link busy/open refusals
+carry `upload_link_busy`/`upload_link_open` with link scope, matched both paths
+(`tests/test_contract.py:677-685`); `unknown_job`/`unknown_upload` carry `details.job_id` with the
+right id; the lifecycle smoke runs every transport × discovery-mode cell through harness config, not
+the environment (R9/D5, `tests/test_contract.py:94-161`); expired jobs are exercised via the
+`queue_timeout_s` fixture (`tests/test_contract.py:310-323`, `jobs.py:307-312`); discovery parity
+covers all six tools on both transports (`tests/test_contract.py:223-239`).
 
-## Findings
-
-**F1 — Major — `tests/test_discovery_switch.py:85,93,104,115` (assertion) + `:9-10` (docstring) + `tests/conftest.py:26-27`.**
-The four ambient cases assert `eager=discovery.mode=="eager"`, but `discovery.mode` is the *same value* each harness reads as its default, so the check only proves "harness == global", not "global == `--tool-discovery`". The only code that copies the CLI option into `discovery.mode` is `conftest.py:26-27`; no test asserts that copy happens. A realistic silent break — renaming/removing `pytest_configure` or making it a no-op (lint-clean: F841/mypy don't flag an unused module function; `getoption` only errors when the key is absent) — leaves `discovery.mode="dynamic"`, passes all four ambient cases, and records a phantom "344 eager tests" (`notes.md:194-195`). Why it matters under scope: R10's whole value is that the eager pre-check is real, and phase 02's eager+schemas gate plus the recorded outcome rest on it; the `:9-10` docstring explicitly claims "if the conftest→global→harness/launcher wiring breaks, an ambient case here fails" — false for the conftest→global link. How to expose: `grep`/read shows no test pins `discovery.mode` to the configured option. **Fix (one line, in-process):** have an ambient case assert `discovery.mode == request.config.getoption("--tool-discovery")` (non-tautological), or add a pytester session asserting the same (the repo already loads pytester via `pyproject.toml:87` and has a precedent in `test_paddle_guard.py`). This closes Major 1's "would FAIL, not false-green" clause.
-
-## Non-findings (verified, acceptable)
-
-- **Nit 3** (`instructions.py:19,31`, `test_job_inputs.py:49` branch on `discovery.mode`): accepted from round 1 — those helpers run against clients built at the same global, so the branch matches the client's mode. Not reopened.
-- Round-1 **N10** items: not reopened.
-- `validator_probe_launcher.py:19-21` does *not* use `discovery.parse_mode` — acceptable: it is a throwaway probe (task 3.1), always launched with an explicit `--tool-discovery <mode>` from `test_validator_probe.py:41`, and is not one of the "production launchers" Nit 4 targeted. No new scope problem.
-- Subprocess harnesses use `discovery.subprocess_env()` (`discovery.py:28-32`) to strip `MCP_*`/`SCANSCRIBE_MCP_*` from children, closing the env channel on both ends (`test_stdio.py:28`, `http_helpers.py:187`). Consistent with D5.
-- The mode-agnostic config/run/startup-check server builds (`test_docling.py`, `test_http_auth.py:45,56`, `test_kit_adoption.py:27`) correctly omit `tool_discovery`; they never serve `tools/list`, so R10 is unaffected and they cannot false-green.
-
-VERDICT: changes-requested
-
-Reviewer status: fresh-context scope-lens reviewer, round 2, static only (git/pytest denied). One Major (F1: the conftest→global half of Major 1 is a tautological guard that can false-green an eager run, and the new docstring overclaims it); all other round-1 scope items (Major 2, Nits 1,2,4,5,6) verified fixed; no phase-02/03 over-delivery; no client-serving site ignores `discovery.mode`.
+VERDICT: CHANGES-REQUESTED
