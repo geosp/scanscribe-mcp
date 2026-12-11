@@ -207,3 +207,33 @@ reopened; none a Blocker or Major — Nits never lead to another round):
 
 Reviewer status: all three completed and passed; round limit (2) reached. `impl_review.status: passed`
 (rounds 2); phase `status: impl-reviewed`.
+
+## 2026-12-11 · impl-review · phase 03 · round 1 · changes-requested
+
+Reviewed revision `2b50fe9` (diff base `61ccaed`, frozen, tree clean). Reviewers: contract ✅ ·
+failure ✅ · scope ✅ (all completed). Policy: profile `small` raised to `full` by `risk: rigorous` +
+triggers `public-contract`, `migration`; all three impl lenses ran (round 1). Raw reports in
+`docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-03-r1-{contract,failure,scope}.md`.
+Delivered: R4, R7 (task 3.1 is the owner-only live GPU check, not a reviewer target). Coordinator's
+mechanical check: `plan-tool check` 0 errors/0 warnings; delivered requirements R4/R7 both defined with
+scenarios; only unticked task is owner-only 3.1.
+
+| ID | Sev | Lens(es) | Concern | Finding | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| M1 | Major | contract + failure + scope | R4, R7 | The example client's HTTP transport (upload-link POST + `BearerAuth` + `_make_http`) and its Docling `format=json` inline + artifact consumption (`_validate_document`, `read_resource(SCHEMA_URI)`, artifact GET, `removeprefix`) are reached by **no CI test** — only in-process/stdio with `paddle`/`text`/`http=None`. R4's "either transport" and R7's artifact path rest solely on the pending owner-only 3.1; the demo README claims CI covers "both transports". | open |
+| n1 | Nit | contract + failure + scope | R4/sc2 | stdio reconcile cannot observe "no blind retry": the probe id is constant and its counter lives in the subprocess, so only the in-process variant asserts `submissions()==1` | open |
+| n2 | Nit | contract | 1.1 | `start_job` re-implements `call`'s mode-branch + direct/proxied call + post-error + validate sequence; the two can drift | open |
+| n3 | Nit | contract | 1.1 | `_validate_document(http, base, …)` takes `http`/`base` but never uses them | open |
+| n4 | Nit | contract | R4 | the dynamic whole-job tests never assert the fetched `outputSchema` is non-None; a dropped schema would silently skip validation inside these tests | open |
+| n5 | Nit | contract + scope | R4 | the stdio whole-job test drops the branchable-failure (`unknown_job`) assertion the in-process twin makes | open |
+| n6 | Nit | contract | 2.2 | no test asserts README/ARCHITECTURE point at `tool-contracts.md`; deleting a link breaks nothing | open |
+| n7 | Nit | scope | 2.1/R7 | `UploadedFile` extends `BaseModel`, not `ReplyModel`, so `files[]` items lack `additionalProperties:false`; the page's "declares `additionalProperties:false`" claim is then over-broad | open |
+| n8 | Nit | contract + failure | 1.1 | `make_pages.py` hardcodes a Fedora-only font path (duplicating the docling demo); a non-Fedora task-3.1 host crashes before drawing | open |
+| n9 | Nit | contract | 2.1 | the `generated:error-codes` "When" column is hand-typed prose (only the code set is guarded from `errors.py`) | open |
+| n10 | Nit | contract | 1.1 | test-support duplication: `demo_probe`/`reconcile_probe_launcher` mirror `validator_probe`/`validator_probe_launcher` scaffolding | open |
+| n11 | Nit | failure | 1.1 | `_run` catches only `ContractError`/`LookupError`/`ValidationError`; an httpx/transport failure prints a raw traceback | open |
+| n12 | Nit | failure + scope | 1.1 | cosmetic: always prints "(detected)" even when `--mode` forces the mode; `--format json` on paddle is silently dropped (server would reject) | open |
+| n13 | Nit | failure + scope | 1.1 | the artifact GET reuses the bearer-carrying client on an unauthenticated download route; `_await_job` ignores `next_first_page` for json | open |
+
+Reviewer status: all three completed. `impl_review.status: changes-requested` (M1 open; Nits open
+pending fix/contest decisions).
