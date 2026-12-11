@@ -85,21 +85,21 @@ Findings merged across the three lenses (duplicate raises collapsed):
 
 | ID | Sev | Lens(es) | Concern | Finding | Resolution |
 | --- | --- | --- | --- | --- | --- |
-| F1 | Major | contract + scope | R10 / 2.2 | Ambient `pytest --tool-discovery eager` is never exercised: every smoke case passes an explicit mode and every mode-aware test branches on `discovery.mode`, so a broken conftest→global→harness/launcher path would false-green an eager run | open |
-| F2 | Major | contract + scope | R10 / 2.2 | `test_upload_tools.py:99` builds an inline `AppConfig()` server that ignores `discovery.mode`; `discovery.py:4-5` over-claims "flips every server the tests build", so the whole-suite eager run silently skips that server | open |
-| F3 | Major | contract + scope | R10 / D5 | `notes.md:190` still prescribes the forbidden `MCP_TOOL_DISCOVERY=eager` env route (design-review G5 fix not propagated to this bullet) | open |
-| F4 | Major | contract + scope | R10 | R10's "outcome recorded" is missing: unlike 2.3/3.1, no line records the eager/dynamic green runs that task 2.2 ticks | open |
-| F5 | Major | contract | R8 / D5 | `test_job_inputs.py` eager branch drops the "Never ask the user for the server's token" assertion (present in `HTTP_STEPS`/detailed text, `server.py:49`) and duplicates instruction fetching instead of reusing `instructions.detailed_text` | open |
-| N1 | Nit | contract + scope | 2.1 | `notes.md:85-86` still says "the environment still runs 0.3.0"; superseded by the pin | open |
-| N2 | Nit | contract | D5 | `instructions.py` eager returns `name+description`, dynamic returns `str(hit)` (schema included) → non-comparable oracles | open |
-| N3 | Nit | contract + scope | 2.1 | stdio initialize handshake copied a third time (`test_discovery_switch`), already drifted (`"2025-06-18"` vs `LATEST_PROTOCOL_VERSION`) | open |
-| N4 | Nit | contract + failure | 2.1 | subprocess env-prefix filter tuple duplicated four times | open |
-| N5 | Nit | contract + failure + scope | 2.1 | launchers assign `sys.argv[i+1]` to `tool_discovery` bypassing the kit lowercaser, so a mixed-case typo silently reads eager | open |
-| N6 | Nit | contract | D1 | nothing tests the `fastmcp<4.3` cap | open |
-| N7 | Nit | contract | 2.3 | the "no cache" record has no regression guard | open |
-| N8 | Nit | failure | 2.1 | `StdioSession.close` kills but doesn't `wait()` the killed child on the `wait(15)` timeout path | open |
-| N9 | Nit | scope | 2.1 | `test_discovery_switch` docstring says "reaches every harness" but covers only the four helper harnesses at explicit mode | open |
-| N10 | Nit | contract | — | `tool_discovery or discovery.mode` re-spelled in three helpers; `create_asgi_app` cleanup edge and `free_port` TOCTOU (pre-existing); `StdioSession.__init__` early-throw orphans child (near-unreachable) | open |
+| F1 | Major | contract + scope | R10 / 2.2 | Ambient `pytest --tool-discovery eager` is never exercised: every smoke case passes an explicit mode and every mode-aware test branches on `discovery.mode`, so a broken conftest→global→harness/launcher path would false-green an eager run | fixed: ambient no-flag cases for all four harnesses in `test_discovery_switch.py`; mutation-confirmed (breaking the stdio default fails the ambient eager case) |
+| F2 | Major | contract + scope | R10 / 2.2 | `test_upload_tools.py:99` builds an inline `AppConfig()` server that ignores `discovery.mode`; `discovery.py:4-5` over-claims "flips every server the tests build", so the whole-suite eager run silently skips that server | fixed: `test_upload_tools_need_http` now uses `stdio_client()` (honors the mode); inline builder removed; `discovery.py` claim narrowed to "build and serve to a client" |
+| F3 | Major | contract + scope | R10 / D5 | `notes.md:190` still prescribes the forbidden `MCP_TOOL_DISCOVERY=eager` env route (design-review G5 fix not propagated to this bullet) | fixed: `notes.md` R10-gate line rewritten to `pytest --tool-discovery eager` |
+| F4 | Major | contract + scope | R10 | R10's "outcome recorded" is missing: unlike 2.3/3.1, no line records the eager/dynamic green runs that task 2.2 ticks | fixed: `notes.md` D5 records both green runs and the ambient guard |
+| F5 | Major | contract | R8 / D5 | `test_job_inputs.py` eager branch drops the "Never ask the user for the server's token" assertion (present in `HTTP_STEPS`/detailed text, `server.py:49`) and duplicates instruction fetching instead of reusing `instructions.detailed_text` | fixed: reuses `detailed_text`; token rule asserted in both modes; dynamic keeps the bootstrap-only check |
+| N1 | Nit | contract + scope | 2.1 | `notes.md:85-86` still says "the environment still runs 0.3.0"; superseded by the pin | fixed: `notes.md` D1 bullet updated to kit 0.4.0 + probe result |
+| N2 | Nit | contract | D5 | `instructions.py` eager returns `name+description`, dynamic returns `str(hit)` (schema included) → non-comparable oracles | fixed: both branches return the tool description only |
+| N3 | Nit | contract + scope | 2.1 | stdio initialize handshake copied a third time (`test_discovery_switch`), already drifted (`"2025-06-18"` vs `LATEST_PROTOCOL_VERSION`) | fixed: `StdioSession.initialize()` added and reused; pinned literal removed |
+| N4 | Nit | contract + failure | 2.1 | subprocess env-prefix filter tuple duplicated four times | fixed: `discovery.subprocess_env()` shared; used by the three child-spawn sites |
+| N5 | Nit | contract + failure + scope | 2.1 | launchers assign `sys.argv[i+1]` to `tool_discovery` bypassing the kit lowercaser, so a mixed-case typo silently reads eager | fixed: `discovery.parse_mode()` lowercases + validates; both production launchers use it |
+| N6 | Nit | contract | D1 | nothing tests the `fastmcp<4.3` cap | fixed: `test_kit_adoption.py` asserts fastmcp in `[4.2.4, 4.3)` |
+| N7 | Nit | contract | 2.3 | the "no cache" record has no regression guard | fixed: `test_kit_adoption.py` asserts `create_middleware() == []` |
+| N8 | Nit | failure | 2.1 | `StdioSession.close` kills but doesn't `wait()` the killed child on the `wait(15)` timeout path | fixed: waits after kill |
+| N9 | Nit | scope | 2.1 | `test_discovery_switch` docstring says "reaches every harness" but covers only the four helper harnesses at explicit mode | fixed: docstring rewritten to state explicit + ambient coverage |
+| N10 | Nit | contract | — | `tool_discovery or discovery.mode` re-spelled in three helpers; `create_asgi_app` cleanup edge and `free_port` TOCTOU (pre-existing); `StdioSession.__init__` early-throw orphans child (near-unreachable) | accepted: near-unreachable (`__init__` orphan needs `Thread.start` failure; cleanup edge guarded by `if self.ocr`), pre-existing (`free_port` TOCTOU predates this diff), and the idiom triplication is minor |
 
 Reviewer status: all three completed (sandbox-denied execution noted; coordinator ran the suite).
 `impl_review.status: changes-requested` (F1–F5 open).

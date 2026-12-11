@@ -17,6 +17,7 @@ from scanscribe_mcp.config import AppConfig
 from scanscribe_mcp.server import ScanscribeMCPServer
 from scanscribe_mcp.service import ScanscribeMCPService
 
+from . import discovery
 from .fakes import FakeEngineFactory
 
 
@@ -29,8 +30,7 @@ def main() -> None:
         hooks[page] = lambda: never.wait() and None
     config = AppConfig()
     config.server.transport = "http"
-    if "--tool-discovery" in sys.argv:
-        config.server.tool_discovery = sys.argv[sys.argv.index("--tool-discovery") + 1]
+    config.server.tool_discovery = discovery.parse_mode(sys.argv)
     service = ScanscribeMCPService(config, FakeEngineFactory(hooks=hooks))
     ScanscribeMCPServer(config.server, service).run()
 

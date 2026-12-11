@@ -82,9 +82,10 @@ behavior changes and that this server had no cache to flush.
   schema, so the pre-check proves the upgrade itself is behavior-neutral; (2) clear
   response caches filled under 0.3 — no-op here: no `cache.py` import, no middleware
   registered anywhere in `src/` (verified by grep).
-- The validator and 0.4 claims above were checked against the v0.4.0 tag, not an install
-  (the environment still runs 0.3.0). Phase-01 task 3.1 re-checks the validator's actual
-  behavior through this repo's own servers once the pin lands.
+- The validator and 0.4 claims above were checked against the v0.4.0 tag and confirmed live once
+  the pin landed: the environment now runs kit 0.4.0, and task 01/3.1's probe
+  (`tests/validator_probe.py`, recorded under "Validator behavior observed" above) confirmed the
+  validator's actual behavior through this repo's own `create_mcp_app()` wiring.
 
 ## D2 · Why explicit `output_schema=` instead of model returns
 
@@ -187,7 +188,14 @@ shape.
   docs reference.
 - Auth: HTTP without bearer → unchanged rejection; stdio trust unchanged (existing
   HTTP-auth tests extended to run in both discovery modes).
-- R10 gate: full suite under `MCP_TOOL_DISCOVERY=eager` before schemas land (phase 01).
+- R10 gate: full suite under `pytest --tool-discovery eager` before schemas land (phase 01).
+  Not `MCP_TOOL_DISCOVERY=eager`: `conftest.py` deletes `MCP_*` in-process and the launchers see no
+  CLI flag, so the environment is not a channel (D5); the harness switch is.
+- R10 pre-check result (task 2.2): on a CPU checkout with fake engines, the whole suite is green
+  in both modes — `dynamic` (default) and `--tool-discovery eager`, 344 tests each, 2026-12-11 —
+  proving the untyped 0.3→0.4 upgrade behavior-neutral before any `outputSchema` lands. The ambient
+  no-flag cases in `tests/test_discovery_switch.py` keep the eager run honest: they assert each
+  harness's catalog equals the run's mode, so a broken switch fails rather than false-greening.
 
 ## D6 · Docs placement
 

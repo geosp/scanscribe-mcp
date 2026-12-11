@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
 import socket
 import subprocess
 import sys
@@ -185,7 +184,7 @@ def http_process(tmp_path: Path, *args: str) -> Iterator[tuple[subprocess.Popen[
     port = free_port()
     if "--tool-discovery" not in args:
         args = (*args, "--tool-discovery", discovery.mode)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("MCP_", "SCANSCRIBE_MCP_"))}
+    env = discovery.subprocess_env()
     env |= {
         "MCP_HOST": "127.0.0.1",
         "MCP_PORT": str(port),

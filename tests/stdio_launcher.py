@@ -16,6 +16,7 @@ from scanscribe_mcp.config import AppConfig
 from scanscribe_mcp.server import ScanscribeMCPServer
 from scanscribe_mcp.service import ScanscribeMCPService
 
+from . import discovery
 from .fakes import FakeEngineFactory
 
 
@@ -25,8 +26,7 @@ def main() -> None:
         print("stray output before the server starts", flush=True)
     config = AppConfig()
     config.server.transport = "stdio"
-    if "--tool-discovery" in sys.argv:
-        config.server.tool_discovery = sys.argv[sys.argv.index("--tool-discovery") + 1]
+    config.server.tool_discovery = discovery.parse_mode(sys.argv)
     service = ScanscribeMCPService(config, FakeEngineFactory(print_to_stdout=True))
     ScanscribeMCPServer(config.server, service).run()
 

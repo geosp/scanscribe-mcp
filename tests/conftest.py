@@ -31,5 +31,5 @@ def pytest_configure(config: pytest.Config) -> None:
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """No SCANSCRIBE_MCP_* or MCP_* variable from the developer's shell reaches a test."""
     for name in list(os.environ):
-        if name.startswith(("SCANSCRIBE_MCP_", "MCP_")):
+        if name.startswith(discovery.ENV_PREFIXES):
             monkeypatch.delenv(name)

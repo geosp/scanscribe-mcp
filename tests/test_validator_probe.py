@@ -11,7 +11,6 @@ retried blindly.
 
 from __future__ import annotations
 
-import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -22,6 +21,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.client.transports.stdio import StdioTransport
 
+from . import discovery
 from .validator_probe import BAD_PAYLOAD, BROKEN_TOOL, DETAILS_KEY, probe_server
 
 MODES = ["eager", "dynamic"]
@@ -36,11 +36,10 @@ async def in_memory_client(mode: str) -> AsyncIterator[Client[Any]]:
 @asynccontextmanager
 async def stdio_client(mode: str) -> AsyncIterator[Client[Any]]:
     root = Path(__file__).resolve().parent.parent
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("MCP_", "SCANSCRIBE_MCP_"))}
     transport = StdioTransport(
         sys.executable,
         ["-m", "tests.validator_probe_launcher", "--tool-discovery", mode],
-        env=env,
+        env=discovery.subprocess_env(),
         cwd=str(root),
         keep_alive=False,
     )
