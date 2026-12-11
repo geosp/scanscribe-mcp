@@ -15,10 +15,13 @@ Run it against a live server:
     SCANSCRIBE_MCP_TOKEN=... python check_client.py --transport http --url http://host:8302/mcp
     #    --engine docling --format json  also validates the document JSON and fetches its artifact
 
-    # stdio, as a subprocess of a command that serves stdio on this machine:
-    python check_client.py --transport stdio --command "uv run scanscribe-mcp"
+    # stdio, as a subprocess of a command that serves stdio on this machine. The discovery mode is a
+    # property of the SERVER, so set it in the command (`--tool-discovery`), not just with `--mode`:
+    python check_client.py --transport stdio --mode eager \
+        --command "uv run scanscribe-mcp --tool-discovery eager" --pages ./pages
 
-`--mode` is `eager` or `dynamic`; `detect` (default) reads it from the server itself.
+`--mode` is `eager` or `dynamic` and must match the server's own mode (a mismatch is reported, not
+silently overridden); `detect` (default) reads the mode from the server.
 `--pages` is a folder of generated page images (see make_pages.py) for a stdio job.
 Exits non-zero if any reply breaks its advertised schema or a job does not succeed.
 """
@@ -29,10 +32,12 @@ import argparse
 import asyncio
 import json
 import os
+import shlex
 import sys
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import jsonschema
@@ -209,17 +214,17 @@ async def drive_job(
     fmt: str,
     engine: str,
     http: Any = None,
-    base: str = "",
 ) -> dict[str, Any]:
     """Run one whole OCR job through the recipe and validate every non-error reply.
 
     On stdio the input is a local `pages` folder; on HTTP the pages are uploaded through a short-
-    lived link first (the bearer token guards only /mcp, never the upload link), which needs a plain
-    `http` client pointed at `base`. Returns the `get_ocr_result` reply. Raises on any schema break
-    or a job that does not succeed.
+    lived link first (the upload link is itself the credential; the /mcp bearer never rides along),
+    using a plain `http` client whose base URL is the origin the client reached /mcp on. Returns the
+    `get_ocr_result` reply. Raises on any schema break or a job that does not succeed.
     """
     files = sorted(pages.glob("*.png"))
-    assert files, f"no page images in {pages}"
+    if not files:
+        raise ContractError(f"no page images in {pages}")
     arguments: dict[str, Any] = {}
     if http is not None:
         link = await client.call("create_upload_link", {"max_files": max(10, len(files))})
@@ -252,50 +257,70 @@ async def drive_job(
     result = await client.call("get_ocr_result", {"job_id": job_id})
     print(f"  result: {result['pages']} page(s), inline={result.get('inline')}")
     if engine == "docling" and fmt == "json":
-        assert result.get("schema") == SCHEMA_URI, result.get("schema")
+        if result.get("schema") != SCHEMA_URI:
+            raise ContractError(
+                f"json result names schema {result.get('schema')!r}, not {SCHEMA_URI}"
+            )
         (contents,) = await client.client.read_resource(SCHEMA_URI)
         schema_text = contents.text
+        validated = 0
         if result.get("text") is not None:
             await _validate_document(schema_text, result["text"], "inline")
+            validated += 1
         if http is not None and result.get("url"):
-            path = result["url"].removeprefix(base) if base else result["url"]
+            # Fetch from the origin the client is connected to, using only the artifact URL's path,
+            # so a request is never sent to a host the server merely advertises (its base_url can
+            # differ from where the client reached /mcp).
+            path = urlsplit(result["url"]).path
             download = http.get(path, timeout=60)
             download.raise_for_status()
             await _validate_document(schema_text, download.text, "artifact")
+            validated += 1
+        if validated == 0:
+            raise ContractError("a json job returned neither inline text nor an artifact URL")
     return result
 
 
-def _make_http(url: str) -> tuple[httpx.Client, str]:
-    """A plain httpx client for uploads and downloads, with the bearer token on its headers."""
-    token = os.environ.get("SCANSCRIBE_MCP_TOKEN")
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    from urllib.parse import urlsplit
+def _make_http(url: str) -> httpx.Client:
+    """A plain httpx client for uploads and downloads, with no bearer token.
 
+    Uploads carry the upload link's own credential in its URL and downloads carry the download URL
+    (each is itself the shared secret), so the /mcp bearer token never rides along. The base URL is
+    the origin the caller connected to, so a download stays on that origin and never goes to a host
+    the server only advertises in `base_url`.
+    """
     split = urlsplit(url)
     base = f"{split.scheme}://{split.netloc}"
-    return httpx.Client(base_url=base, headers=headers, timeout=120), base
+    return httpx.Client(base_url=base, timeout=120)
 
 
 async def _run(args: argparse.Namespace) -> int:
     http = None
-    base = ""
     if args.transport == "http":
         client: Client[Any] = Client(
             StreamableHttpTransport(args.url), auth=BearerAuth(os.environ["SCANSCRIBE_MCP_TOKEN"])
         )
-        http, base = _make_http(args.url)
+        http = _make_http(args.url)
     else:
         command = args.command or "uv run scanscribe-mcp"
-        parts = command.split()
-        client = Client(StdioTransport(*parts, keep_alive=False))
+        parts = shlex.split(command)
+        client = Client(StdioTransport(parts[0], parts[1:], env=dict(os.environ), keep_alive=False))
 
     async with client:
         contract = Contract(client)
+        real_dynamic = SEARCH_TOOL_NAME in {tool.name for tool in await client.list_tools()}
+        real_mode = "dynamic" if real_dynamic else "eager"
         forced = args.mode != "detect"
-        if forced:
-            contract.dynamic = args.mode == "dynamic"
-        mode = "dynamic" if await contract.detect_mode() else "eager"
-        print(f"mode: {mode} ({'forced' if forced else 'detected'}), transport: {args.transport}")
+        if forced and args.mode != real_mode:
+            print(
+                f"contract check failed: --mode {args.mode} but the server runs {real_mode}; set "
+                "the mode on the server (--command/--tool-discovery or --url), not the client",
+                file=sys.stderr,
+            )
+            return 1
+        contract.dynamic = real_dynamic
+        forced_label = "forced" if forced else "detected"
+        print(f"mode: {real_mode} ({forced_label}), transport: {args.transport}")
         pages = Path(args.pages)
         try:
             await drive_job(
@@ -304,7 +329,6 @@ async def _run(args: argparse.Namespace) -> int:
                 fmt=args.format,
                 engine=args.engine,
                 http=http,
-                base=base,
             )
         except (ContractError, LookupError) as exc:
             print(f"contract check failed: {exc}", file=sys.stderr)
