@@ -75,6 +75,6 @@ transports, with fake engines.
   both engines, both modes; plus the `get_ocr_result` read/write key-set rule (R2's third
   scenario). Verify: green; adding a stray field to one payload makes it fail (mutation
   check).
-- [ ] 4.4 Error and security parity: each D4 code equal on direct and proxied calls;
+- [x] 4.4 Error and security parity: each D4 code equal on direct and proxied calls;
   unknown tool fails both paths; HTTP bearer rejection and hidden-tool rules unchanged in
   both discovery modes (R5, R8). Verify: green.

@@ -20,7 +20,10 @@ import httpx
 import jsonschema
 import pytest
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
+from mcp_service_kit import BaseServerConfig
 
+from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
 from scanscribe_mcp.models import (
     INPUT_KINDS,
     JobReply,
@@ -28,6 +31,8 @@ from scanscribe_mcp.models import (
     UploadLinkReply,
     UploadStatusReply,
 )
+from scanscribe_mcp.server import ScanscribeMCPServer
+from scanscribe_mcp.service import ScanscribeMCPService
 from scanscribe_mcp.uploads import IMAGES, PDF, ZIP
 
 from .contract_fixtures import RECORD_TMP, capture, inproc
@@ -545,3 +550,168 @@ async def test_a_stray_field_makes_a_reply_fail_its_schema(mode: str, tmp_path: 
     jsonschema.validate(read, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({**read, "not_a_field": 1}, schema)
+
+
+# --- task 4.4: error and security parity, direct vs proxied, both modes -----------------------
+
+
+@asynccontextmanager
+async def _stdio_srv(
+    mode: str, factory: FakeEngineFactory | None = None, **ocr: Any
+) -> AsyncIterator[tuple[Client[Any], Any]]:
+    """An in-process stdio server in an explicit mode; yields its client and OcrService."""
+    config = AppConfig(server=BaseServerConfig(tool_discovery=mode), ocr=ScanscribeMcpConfig(**ocr))
+    service = ScanscribeMCPService(config, factory or FakeEngineFactory())
+    server = ScanscribeMCPServer(config.server, service)
+    service.initialize()
+    client: Client[Any] = Client(server.create_mcp_app())
+    await client.__aenter__()
+    try:
+        yield client, service.ocr
+    finally:
+        await client.__aexit__(None, None, None)
+        service.cleanup()
+
+
+async def _call(client: Client[Any], proxied: bool, name: str, arguments: dict[str, Any]) -> Any:
+    if proxied:
+        return await client.call_tool(
+            "call_tool", {"name": name, "arguments": arguments}, raise_on_error=False
+        )
+    return await client.call_tool(name, arguments, raise_on_error=False)
+
+
+def _code(result: Any) -> Any:
+    return (result.structured_content or {}).get("error", {}).get("code")
+
+
+INPUT_CODES = [
+    ("stdio", "get_ocr_job", {"job_id": "d" * 32}, "unknown_job"),
+    ("stdio", "start_ocr_job", {}, "invalid_arguments"),
+    ("stdio", "start_ocr_job", {"input_path": "/tmp/kilo/x", "format": "json"}, "engine_option"),
+    ("stdio", "create_upload_link", {}, "needs_http"),
+    ("http", "check_upload", {"upload_id": "a" * 32}, "unknown_upload"),
+    ("http", "start_ocr_job", {"input_path": "/home/x/scan.pdf"}, "local_paths_disabled"),
+]
+
+
+@pytest.mark.parametrize("transport,name,arguments,code", INPUT_CODES)
+async def test_an_input_driven_code_matches_direct_and_proxied(
+    transport: str, name: str, arguments: dict[str, Any], code: str, tmp_path: Path
+) -> None:
+    """A code reached by input alone carries an identical envelope through the proxy."""
+    async with discovery_pair(transport, tmp_path) as (eager, dynamic, kind):
+        direct = await _call(client_of(eager, kind), False, name, arguments)
+        proxied = await _call(client_of(dynamic, kind), True, name, arguments)
+        assert direct.is_error and proxied.is_error
+        assert _code(direct) == _code(proxied) == code
+        assert wire(direct) == wire(proxied)
+
+
+async def test_service_stuck_and_queue_full_match_direct_and_proxied(tmp_path: Path) -> None:
+    """The stuck and full-queue codes carry the same envelope through the proxy."""
+    gate_e = threading.Event()
+    async with (
+        _stdio_srv("eager") as (eager, eager_ocr),
+        _stdio_srv(
+            "dynamic", FakeEngineFactory(on_load=lambda: gate_e.wait(5) and None), max_queued=1
+        ) as (dyn, dyn_ocr),
+    ):
+        eager_ocr._stuck = True
+        stuck = await _call(
+            eager, False, "start_ocr_job", {"input_path": str(make_pages(tmp_path / "s", 1))}
+        )
+        assert _code(stuck) == "service_stuck"
+
+        await _call(dyn, True, "start_ocr_job", {"input_path": str(make_pages(tmp_path / "a", 1))})
+        while dyn_ocr.table.running() is None:
+            await asyncio.sleep(0.005)
+        await _call(dyn, True, "start_ocr_job", {"input_path": str(make_pages(tmp_path / "b", 1))})
+        full = await _call(
+            dyn, True, "start_ocr_job", {"input_path": str(make_pages(tmp_path / "c", 1))}
+        )
+        gate_e.set()
+        assert _code(full) == "queue_full"
+        assert full.structured_content["error"]["details"] == {"max_queued": 1}
+
+
+async def test_job_not_ready_matches_direct_and_proxied(tmp_path: Path) -> None:
+    """A result fetched on a failed job fails identically, direct and proxied."""
+    async with _stdio_srv("eager") as (eager, _eo), _stdio_srv("dynamic") as (dyn, _do):
+        broken = make_pages(tmp_path / "fe", 1)
+        (broken / "p1.png").write_bytes(b"nope")
+        eager_job = (
+            await eager.call_tool("start_ocr_job", {"input_path": str(broken)})
+        ).structured_content["job_id"]
+        await eager.call_tool("get_ocr_job", {"job_id": eager_job, "wait_s": 30})
+        direct = await _call(eager, False, "get_ocr_result", {"job_id": eager_job})
+
+        broken_d = make_pages(tmp_path / "fd", 1)
+        (broken_d / "p1.png").write_bytes(b"nope")
+        dyn_job = (
+            await dyn.call_tool(
+                "call_tool", {"name": "start_ocr_job", "arguments": {"input_path": str(broken_d)}}
+            )
+        ).structured_content["job_id"]
+        await dyn.call_tool(
+            "call_tool", {"name": "get_ocr_job", "arguments": {"job_id": dyn_job, "wait_s": 30}}
+        )
+        proxied = await _call(dyn, True, "get_ocr_result", {"job_id": dyn_job})
+        assert direct.is_error and proxied.is_error
+        assert _code(direct) == _code(proxied) == "job_not_ready"
+
+
+async def _busy_and_open(handle: Any, tmp: Path, proxied: bool) -> tuple[Any, Any]:
+    ocr = handle.service.ocr
+    assert ocr is not None and ocr.uploads is not None
+    _url, busy_id = await new_link(handle, max_files=3)
+    grant = ocr.uploads.get(busy_id)
+    assert grant is not None
+    grant.requests = 1
+    busy = await _call(handle.mcp, proxied, "start_ocr_job", {"upload_id": busy_id})
+    _url2, open_id = await new_link(handle, max_files=3)
+    open_link = await _call(handle.mcp, proxied, "start_ocr_job", {"upload_id": open_id})
+    return busy, open_link
+
+
+async def test_upload_link_state_codes_match_direct_and_proxied(tmp_path: Path) -> None:
+    """A busy or empty open link fails identically, direct and proxied."""
+    async with discovery_pair("http", tmp_path) as (eager, dynamic, _kind):
+        busy_e, open_e = await _busy_and_open(eager, tmp_path / "e", False)
+        busy_d, open_d = await _busy_and_open(dynamic, tmp_path / "d", True)
+        assert _code(busy_e) == _code(busy_d) == "upload_link_busy"
+        assert _code(open_e) == _code(open_d) == "upload_link_open"
+        assert wire(busy_e) == wire(busy_d)
+        assert wire(open_e) == wire(open_d)
+
+
+async def test_an_unknown_tool_fails_on_both_paths(tmp_path: Path) -> None:
+    """A name that isn't a tool fails a direct call and a proxied call alike."""
+    async with discovery_pair("stdio", tmp_path) as (eager, dynamic, _kind):
+        with pytest.raises(ToolError):
+            await eager.call_tool("no_such_tool", {})
+        proxied = await dynamic.call_tool(
+            "call_tool", {"name": "no_such_tool", "arguments": {}}, raise_on_error=False
+        )
+        assert proxied.is_error
+
+
+@pytest.mark.parametrize("mode", ["dynamic", "eager"])
+async def test_bearer_rejection_and_hidden_tool_rules_are_unchanged(
+    mode: str, tmp_path: Path
+) -> None:
+    """Over HTTP the token still guards /mcp, and only dynamic hides the service tools."""
+    with http_process(tmp_path, "--tool-discovery", mode) as (_process, base):
+        async with httpx.AsyncClient() as http:
+            rejected = await http.post(
+                f"{base}/mcp",
+                json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                headers={"Accept": "application/json, text/event-stream"},
+            )
+        assert rejected.status_code in (401, 403), rejected.status_code
+        async with Client(f"{base}/mcp", auth=TOKEN) as client:
+            names = {tool.name for tool in await client.list_tools()}
+        if mode == "dynamic":
+            assert "start_ocr_job" not in names and "search_tools" in names
+        else:
+            assert "start_ocr_job" in names and "search_tools" not in names
