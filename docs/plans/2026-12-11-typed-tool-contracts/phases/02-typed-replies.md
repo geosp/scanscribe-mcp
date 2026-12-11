@@ -65,7 +65,7 @@ transports, with fake engines.
   the environment (D5, R9). Verify: a lifecycle smoke case runs in every cell, and the
   whole existing suite passes in both modes with schemas live (the real strict-client
   guard).
-- [ ] 4.2 Discovery parity tests: exact-name search ranks first; the `search_tools` entry
+- [x] 4.2 Discovery parity tests: exact-name search ranks first; the `search_tools` entry
   equals the eager `tools/list` entry including `outputSchema`; proxied result equals
   direct (`content`, `structuredContent`, `isError`, `_meta`) (R3). Verify: green on both
   transports.
