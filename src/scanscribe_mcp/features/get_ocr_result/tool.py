@@ -44,7 +44,10 @@ def schema_fields(job: Job) -> tuple[dict[str, str], list[str]]:
 
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool(description=DESCRIPTIONS[ocr.engine])
+    @mcp.tool(
+        description=DESCRIPTIONS[ocr.engine],
+        output_schema=OcrResultReply.model_json_schema(),
+    )
     async def get_ocr_result(
         job_id: Annotated[str, Field(description="The job_id of a succeeded job")],
         first_page: Annotated[

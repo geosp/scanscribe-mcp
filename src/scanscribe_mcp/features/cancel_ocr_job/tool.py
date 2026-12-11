@@ -9,6 +9,7 @@ from fastmcp.tools import ToolResult
 from pydantic import Field
 
 from ...jobs import JobState
+from ...models import JobReply
 from ...ocr_service import OcrService
 from ...results import job_reply, reply, tool_errors
 
@@ -24,7 +25,10 @@ DETAIL = (
 
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool(description=DESCRIPTIONS[ocr.engine] + DETAIL)
+    @mcp.tool(
+        description=DESCRIPTIONS[ocr.engine] + DETAIL,
+        output_schema=JobReply.model_json_schema(),
+    )
     async def cancel_ocr_job(
         job_id: Annotated[str, Field(description="The job_id from start_ocr_job")],
     ) -> ToolResult:

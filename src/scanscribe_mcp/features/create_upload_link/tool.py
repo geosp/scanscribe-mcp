@@ -16,7 +16,7 @@ from ...results import reply, tool_errors
 
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool()
+    @mcp.tool(output_schema=UploadLinkReply.model_json_schema())
     async def create_upload_link(
         max_files: Annotated[
             int | None,

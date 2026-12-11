@@ -10,6 +10,7 @@ from fastmcp.tools import ToolResult
 from pydantic import Field
 
 from ...jobs import JobState
+from ...models import JobReply
 from ...ocr_service import OcrService
 from ...results import job_reply, job_summary, reply, tool_errors
 
@@ -17,7 +18,7 @@ POLL_S = 0.5
 
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool()
+    @mcp.tool(output_schema=JobReply.model_json_schema())
     async def get_ocr_job(
         job_id: Annotated[str, Field(description="The job_id from start_ocr_job")],
         wait_s: Annotated[

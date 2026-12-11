@@ -39,7 +39,7 @@ transports, with fake engines.
 
 ### 2. Declared contracts
 
-- [ ] 2.1 Declare `output_schema=<model>.model_json_schema()` on each of the six tools;
+- [x] 2.1 Declare `output_schema=<model>.model_json_schema()` on each of the six tools;
   pin the `input`-kind enumeration to the values in `ocr_service` and `uploads.py`
   (`folder`, `file`, `pdf`, `zip`, `images`) (R1, D2). Verify: eager `tools/list` and
   dynamic `search_tools` entries both carry the schema for all six; an `images`-upload

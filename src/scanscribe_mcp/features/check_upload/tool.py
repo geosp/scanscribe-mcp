@@ -18,7 +18,7 @@ POLL_S = 0.5
 
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool()
+    @mcp.tool(output_schema=UploadStatusReply.model_json_schema())
     async def check_upload(
         upload_id: Annotated[str, Field(description="The upload_id from create_upload_link")],
         wait_s: Annotated[
