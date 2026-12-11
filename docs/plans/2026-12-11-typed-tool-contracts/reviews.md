@@ -168,3 +168,42 @@ Delivered: R1, R2, R3, R5, R6, R8.
 
 Reviewer status: all three completed. `impl_review.status: changes-requested` (M1, M2 open; Nits
 open pending the engineer's fix/contest decisions).
+
+## 2026-12-11 · impl-review · phase 02 · round 2 · passed
+
+Reviewed revision `14b814b` (diff base `48e9e2a`, frozen; the round-1 fixes are `eb3c79c`, the
+resolutions are `b2765c2`, and `14b814b` adds the one round-2 test below). Reviewers: contract ✅
+(passed) · failure ✅ (passed) · scope ✅ (passed). Policy: `impl.later_rounds` = every lens, so all
+three ran again; all three had completed round 1 (contract/scope carried the open Majors). Raw
+reports in `docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-p02-r2-{contract,failure,scope}.md`.
+Round-1 Majors verified fixed and complete by all three lenses (M1 mapper gates on `isinstance(exc,
+ToolProblem)`, mutation-pinned; M2 cut-JSON reply generated as a real over-limit payload and validated
+in both modes); the contested/accepted round-1 Nits stayed closed (reviewers brought no new evidence).
+Mechanical check: `plan-tool check` 0 errors/0 warnings; all tasks ticked; every `delivers`
+requirement defined with scenarios. Coordinator ran the full suite green both modes (400 each) and
+`ruff`/`format`/`mypy`/`sync_agents` clean; reviewers ran their own subsets (their bash allowed
+`git`/`pytest`).
+
+Findings merged across the three lenses (duplicate raises collapsed; already-decided items not
+reopened; none a Blocker or Major — Nits never lead to another round):
+
+| ID | Sev | Lens(es) | Concern | Finding | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| n1 | Nit | contract | 1.2 | `get_ocr_result` write and read branches duplicate the "apply `schema` + flagged lists to the model" block (`tool.py:82-86`,`103-107`) | accepted: internal duplication, no requirement breached; a helper is optional future cleanup |
+| n2 | Nit | contract | R1/2.1 | `INPUT_KINDS` tuple and the `InputKind` Literal state the five values twice (`models.py:25`,`33`) | accepted: drift is caught by `test_input_kinds_are_pinned_to_the_service`; maintainability only |
+| n3 | Nit | contract + scope | 3.2 | `_error_result`'s `isinstance(exc, ToolError)` branch is unreachable from a guarded body (no src `raise ToolError`); proven only on an unguarded probe | contested: defensive, probe-covered, and the same shape as the accepted N5; kept so a raised `ToolError` maps identically |
+| n4 | Nit | contract | R5/R22 | path-freeness is asserted only on the unmapped branch, not on a coded error's `details` | accepted: safe by construction (every `details=` is an id or an int limit); a parametrized no-path assertion is optional hardening |
+| n5 | Nit | failure | R2/4.3 | the cut-JSON reply is schema-validated but not recorded in the parity goldens (capture uses `max_inline_chars=200`) | accepted: M2's false-green core is pinned by `test_the_cut_json_reply_validates_with_text_and_next_page`; re-recording goldens is optional |
+| n6 | Nit | failure | D4 | `UnknownUploadError` raises carry no `details={upload_id}` while `unknown_job` carries `details={job_id}` | accepted: the caller already holds the id; low practical cost, symmetric-data change deferred |
+| n7 | Nit | failure | R5 | a write-path `OSError` (e.g. ENOSPC) is coded `invalid_arguments` (caller-arg bucket) | contested: D4's chosen taxonomy, stdio-only surface, pre-change text identical and still names the OS class; no client branches differently on it today |
+| n8 | Nit | failure | R5 | the captured exception is never logged with a traceback (class name only) | contested: deliberate R22 choice (a traceback may hold a path), documented in `results.py`; debuggability trade-off is intentional |
+| n9 | Nit | failure | D4/R6 | `jobs.py:21` `__all__` narrows the star-import surface | contested: re-raise of round-1 N1 (nothing star-imports; the re-export suppresses F401); no new evidence |
+| n10 | Nit | failure | R5 | the documented-code-set test scans `vars(errors)`, so `InputRefused` (a `ToolProblem` in `uploads.py`) is outside it | accepted: `InputRefused` reuses `invalid_arguments`, so no drift today; scanning all subclasses later would broaden the check |
+| n11 | Nit | scope | R5/4.4 | `open_links_exceeded` was the one D4 code not exercised on both the direct and proxied paths (the new code my round-1 fix added) | fixed: `test_too_many_open_links_matches_direct_and_proxied` (eager+dynamic http pair, `upload_link_max_active=1`) asserts `_code` and `wire` equality; green both modes (`14b814b`) |
+| n12 | Nit | scope | R5 | `invalid_arguments` is reached via dpi/columns/format/no-input, but not the `output_path`+page-range or out-of-range triggers specifically | accepted: the code's contract (assert the code) is met by the exercised triggers; per-trigger coverage is a later addition |
+| n13 | Nit | scope | R2/D3 | the read/write key-set test checks subsets + three absences, not the exact present-key set | accepted: `extra="forbid"` + subset + absence checks guard the risky cross-branch keys; an exact-set assertion is optional |
+| n14 | Nit | scope | R4 | a builder-time throw after `start_job` commits would return a text-only error with no recoverable `job_id` | contested: re-raise of round-1 N4 (unreachable — post-submit lines are assignment + `model_dump`); the R4 recovery is scoped to the validator-on-success path by design |
+| n15 | Nit | scope | 4.1 | fixed `/tmp/kilo/*` work dirs (not `tmp_path`) would race under parallel workers | accepted: no xdist today (serial `addopts`, one server per `with`); noted for any future parallelization |
+
+Reviewer status: all three completed and passed; round limit (2) reached. `impl_review.status: passed`
+(rounds 2); phase `status: impl-reviewed`.
