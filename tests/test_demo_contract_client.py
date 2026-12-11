@@ -127,6 +127,9 @@ async def test_the_client_drives_a_whole_job_over_http(mode: str, tmp_path: Path
             )
             assert result["pages"] >= 1
             assert result.get("url"), "an HTTP text result carries a stored download URL"
+            with pytest.raises(cc.ContractError) as raised:
+                await contract.call("get_ocr_job", {"job_id": "f" * 32})
+            assert raised.value.code == "unknown_job"
         http.close()
 
 
@@ -145,8 +148,11 @@ async def test_the_client_consumes_a_json_document_over_http(mode: str, tmp_path
                 contract, pages=pages, fmt="json", engine="docling", http=http, base=http_base
             )
         # drive_job asserted schema==SCHEMA_URI, validated the inline document, and validated the
-        # downloaded artifact against the served document-v1.json (else it raised).
+        # downloaded artifact against the served document-v1.json (else it raised). Pin both halves
+        # present so a regression that clears either can't silently skip its validation branch.
         assert result["schema"] == cc.SCHEMA_URI
+        assert result.get("text") is not None, "an inline json document is present"
+        assert result.get("url"), "a json document over HTTP stores a downloadable artifact"
         http.close()
 
 
