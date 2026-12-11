@@ -41,6 +41,32 @@ reuse them, and `get_ocr_job`'s string comparison `job.state == "succeeded"` bec
 enum comparison in task 1.2. The `engine` reply field is set only on Docling jobs, so it
 stays optional in the model.
 
+## Validator behavior observed on our own server (task 01/3.1)
+
+A throwaway kit-built server with one deliberately broken typed tool (`tests/validator_probe.py`)
+was run over the in-memory client and a real stdio subprocess, in eager and in dynamic, with
+`tests/test_validator_probe.py`. Every case: the success was replaced by `isError: true` whose
+`structuredContent.error` was `{"code": "output_validation_failed", "message": …, "details":
+{"structured_content": <the rejected payload>}}`.
+
+- **The `error.details` key that carries the original payload is `structured_content`.** R4's
+  duplicate-`start_ocr_job` reconciliation and the `docs/tool-contracts.md` Errors section point
+  clients at `error.details.structured_content` to recover the value from a rejected call
+  instead of retrying blindly.
+- The message names the tool and the failing JSON path, never a server path (R22).
+- In dynamic mode the tool is hidden behind `search_tools`/`call_tool` but a direct `tools/call`
+  still reaches it, so the validator fires; the reserved discovery tools themselves are skipped.
+
+## Migration · no response cache to flush (task 01/2.3)
+
+Kit CONTRACT.md migration step 2 says to clear response caches filled under 0.3. There is
+none here: a grep over `src/` finds no `mcp_service_kit.cache` import, no `create_middleware`
+override and no `add_middleware` call anywhere (the word "cache" does not appear at all), so
+`ScanscribeMCPServer` runs the kit's default `create_middleware()` → no caching middleware.
+The only middleware on a server is the kit's own `OutputValidationMiddleware`, added inside
+`create_mcp_app()`. `docs/tool-contracts.md`'s Migration section (phase 03) states the 0.4
+behavior changes and that this server had no cache to flush.
+
 ## D1 · Kit v0.4.0 adoption evidence
 
 - Release v0.4.0 published 2026-12-11; its CHANGELOG closes breaking+added items the
