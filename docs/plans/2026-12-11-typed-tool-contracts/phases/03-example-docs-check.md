@@ -39,7 +39,7 @@ engine check is recorded.
   consumption paths (R7), and migration notes for 0.3→0.4 plus rollback. Verify:
   `tests/test_docs.py` green, extended to regenerate the tables from
   `model_json_schema()` and fail on drift; nothing hand-typed.
-- [ ] 2.2 Point README and `docs/ARCHITECTURE.md` at the contracts page; record the
+- [x] 2.2 Point README and `docs/ARCHITECTURE.md` at the contracts page; record the
   adopted decisions in `docs/decision-log.md` (kit pin, explicit-schema mechanism, error
   codes), each marked with the release that ships it so a rollback can annotate it.
   Verify: links resolve; docs test green.

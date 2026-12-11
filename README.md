@@ -2,7 +2,7 @@
 
 MCP server that OCRs scanned PDFs and page-image folders into page-marked text or Markdown with [scanscribe](https://github.com/geosp/scanscribe), on the GPU when available.
 
-An agent starts an OCR **job**, follows its progress page by page, can cancel it, and fetches the text. The text comes back inline when it is short, in page ranges when it is long, by download URL over HTTP, or into a local file over stdio. Each page starts with a `--- Page N ---` line.
+An agent starts an OCR **job**, follows its progress page by page, can cancel it, and fetches the text. The text comes back inline when it is short, in page ranges when it is long, by download URL over HTTP, or into a local file over stdio. Each page starts with a `--- Page N ---` line. A program can consume the tools without an LLM: [docs/tool-contracts.md](docs/tool-contracts.md) documents every typed reply, the error codes, the document JSON and the 0.3→0.4 migration.
 
 **Status:** the stdio server and the HTTP server with upload links and a document store work (phases 01 and 02 of [the plan](docs/plans/2026-11-21-mcp-server/plan.md)), and a Docker image runs it on an NVIDIA GPU (phase 03). Agents working here follow [AGENTS.md](AGENTS.md). How it is built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -112,6 +112,8 @@ docker compose $DOCLING up -d --build
 ## Tools
 
 By default the server advertises its tools through discovery: a new client sees only `search_tools`, `call_tool` and `get_instructions`, and reaches the six tools below by searching first (`get_instructions` carries the workflow guidance; over HTTP the initialize-time text also keeps the token rule). Set `MCP_TOOL_DISCOVERY=eager` (`--tool-discovery eager`) to advertise the full list as before. `MCP_TOOL_SEARCH_MAX_RESULTS` (default 5) caps one `search_tools` result set.
+
+Every tool advertises a typed `outputSchema`; a deterministic client can validate each reply against it and branch on failures by code. See [docs/tool-contracts.md](docs/tool-contracts.md) for the full reply schemas, the error codes and the document-JSON consumption paths.
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
