@@ -143,3 +143,28 @@ empty since round 2).
 
 Reviewer status: passed — no Blocker or Major open, every reviewer that ran completed.
 `impl_review.status: passed` (rounds 3); phase `status: impl-reviewed`.
+
+## 2026-12-11 · impl-review · phase 02 · round 1 · changes-requested
+
+Reviewed revision `588fde2` (diff base `48e9e2a`, frozen, tree clean). Reviewers: contract ✅
+(changes-requested) · failure ✅ (passed) · scope ✅ (changes-requested). Policy: profile `small`
+raised to `full` by `risk: rigorous` + triggers `public-contract`, `migration`; all three lenses
+ran (round 1). Raw reports in `docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-02-{contract,failure,scope}.md`.
+Delivered: R1, R2, R3, R5, R6, R8.
+
+| ID | Sev | Lens | Finding | Resolution |
+| --- | --- | --- | --- | --- |
+| M1 | Major | contract, scope | D4/R5 | `_error_result` builds the `{error}` envelope for **any** `ValueError` (`results.py:60`), so unmapped `ValueError`s get `invalid_arguments`. D4 says the mapper "catches the mapped classes" and "unmapped exceptions keep the text-only `<tool> failed (<Class>)` shape." Reachable: the upload-link cap `ValueError` (`uploads.py:99`) → `create_upload_link` reports `invalid_arguments` on a retryable capacity limit, misclassifying it as a caller fault; a pydantic `ValidationError` (server drift) would be relabeled a caller-fault code too. Fix suggested: envelope only for `ToolProblem`; everything else text-only | open |
+| M2 | Major | contract, scope | R2 scenario 2 / task 4.3 | Every JSON reply fixture is a whole request over the inline limit → `text:null`, `next_first_page:null`; the cut JSON reply (text present + non-null `next_first_page` + `schema`) is never validated, so R2 scenario 2 is false-green. Fix suggested: add a fixture whose JSON document is cut mid-way, keeping text + `next_first_page` + `schema` | open |
+| N1 | Nit | contract | D4/R6 | `jobs.py:21` `__all__` truncates the module's advertised API to the two re-exported error names | open |
+| N2 | Nit | contract, scope | D3 | mapper keys on `isinstance(exc, ValueError)`, so a pydantic `ValidationError` is relabeled `invalid_arguments` | open: subsumed by M1 |
+| N3 | Nit | contract | R6/1.2 | expired-job reply is schema-validated in the matrix but not recorded in the `contract_fixtures` parity goldens | open |
+| N4 | Nit | failure | R4 / plan Risk | `start_ocr_job` submits + snapshots the link, then a reply-build throw returns an error with no `job_id`; a blind retry reuses `grant.snapshot` and can duplicate the job | open |
+| N5 | Nit | failure, scope | R5 / `results.py:84` | `finish`'s `assert call.result is not None` sits outside the guard, and the `ToolError` branch is now dead in production (no tool raises it) | open |
+| N6 | Nit | failure | R5 | no test drives a cancellation during a `wait_s` await through `tool_errors` | open |
+| N7 | Nit | failure | R6 | `create_upload_link` mints the grant before the reply; a later throw leaves an orphan grant until TTL (fresh id each retry, no same-key collision) | open |
+| N8 | Nit | scope | R6 | parity fixtures don't stamp the discovery mode (reply content is mode-invariant) | open |
+| N9 | Nit | scope | R3 | the kit's validator middleware skips reserved `call_tool` by its outer name (`validation.py:146`), so proxied *successes* aren't server-validated; direct-vs-proxied drift would be uncaught (reviewer couldn't fully verify inner dispatch) | open |
+
+Reviewer status: all three completed. `impl_review.status: changes-requested` (M1, M2 open; Nits
+open pending the engineer's fix/contest decisions).

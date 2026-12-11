@@ -265,9 +265,9 @@ missing `error.code` (documented).
 
 | Phase | Title | Status | Tasks |
 | --- | --- | --- | --- |
-| 01 | Adopt kit v0.4.0 | draft | 0/5 |
-| 02 | Typed replies and error codes | draft | 0/9 |
-| 03 | Programmatic example, docs, live check | draft | 0/4 |
+| 01 | Adopt kit v0.4.0 | done | 5/5 |
+| 02 | Typed replies and error codes | in-progress | 9/9 |
+| 03 | Programmatic example, docs, live check | approved | 0/4 |
 
 ## Decision log
 
