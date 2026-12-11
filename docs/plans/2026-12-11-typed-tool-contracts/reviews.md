@@ -124,3 +124,22 @@ New round-2 findings (duplicate raises collapsed; already-decided items not reop
 
 Reviewer status: all three completed (contract passed · failure passed · scope changes-requested).
 `impl_review.status: changes-requested` (H1 open; round 2 of round_limit 2 reached).
+
+## 2026-12-11 · impl-review · phase 01 · round 3 · passed (confirm)
+
+Round limit reached at round 2 with Major H1 open; the engineer chose "fix H1 + confirm round"
+(this round, logged here with the reason per `impl-review`). Reviewed revision `2ac1d2f` (diff base
+`14529a1`). Reviewer: scope ✅ only (H1 is scope-scoped; contract and failure both passed at round 2
+with only accepted Nits, so the later-round lens set is narrowed to the lens that carried the open
+Major). Raw report `docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-03-scope.md`.
+
+H1 confirmed closed: the new `test_ambient_mode_is_the_configured_option` asserts
+`discovery.mode == getoption("--tool-discovery")`, whose two sides are populated independently
+(pytest's option parser vs `pytest_configure`), so it catches the conftest→global break the ambient
+catalog cases cannot. Coordinator separately mutation-confirmed it (neutralizing `pytest_configure`
+false-greens the four old catalog cases but FAILS this one) and re-ran the whole suite green in both
+modes (345 each). nA/nB/nC and round-1 N10/Nit 3 remain accepted. No phase-02/03 leakage (src/ diff
+empty since round 2).
+
+Reviewer status: passed — no Blocker or Major open, every reviewer that ran completed.
+`impl_review.status: passed` (rounds 3); phase `status: impl-reviewed`.
