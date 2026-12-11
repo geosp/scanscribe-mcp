@@ -70,3 +70,36 @@ sites and conftest handling re-checked line by line (codebase fit's "Revisions v
 `gate approve` PASSed (no waiver). Owner approval recorded. All three phases (01, 02, 03) had
 `design_review: passed` from round 2, so approving the plan approves all three phases. Plan and
 phase `status` set to `approved`.
+
+## 2026-12-11 · impl-review · phase 01 · round 1 · changes-requested
+
+Reviewed revision: `6fe4a3a` (diff base `14529a1`). Reviewers: contract ✅ · failure ✅ · scope ✅
+(policy `full`: risk `rigorous` + triggers raise the `small` profile to every lens; raw reports in
+`docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-01-{contract,failure,scope}.md`).
+Mechanical check: `plan-tool check` 0 errors/0 warnings; all phase-01 tasks ticked; R10 defined and
+has a scenario; every `delivers` requirement defined. The coordinator separately ran the full suite
+in both modes (338 passed each) and `ruff`/`format`/`mypy`/`sync_agents` clean; reviewers could not
+execute `git`/`pytest` (sandbox denies), so run-outcome findings are reported as such.
+
+Findings merged across the three lenses (duplicate raises collapsed):
+
+| ID | Sev | Lens(es) | Concern | Finding | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| F1 | Major | contract + scope | R10 / 2.2 | Ambient `pytest --tool-discovery eager` is never exercised: every smoke case passes an explicit mode and every mode-aware test branches on `discovery.mode`, so a broken conftest→global→harness/launcher path would false-green an eager run | open |
+| F2 | Major | contract + scope | R10 / 2.2 | `test_upload_tools.py:99` builds an inline `AppConfig()` server that ignores `discovery.mode`; `discovery.py:4-5` over-claims "flips every server the tests build", so the whole-suite eager run silently skips that server | open |
+| F3 | Major | contract + scope | R10 / D5 | `notes.md:190` still prescribes the forbidden `MCP_TOOL_DISCOVERY=eager` env route (design-review G5 fix not propagated to this bullet) | open |
+| F4 | Major | contract + scope | R10 | R10's "outcome recorded" is missing: unlike 2.3/3.1, no line records the eager/dynamic green runs that task 2.2 ticks | open |
+| F5 | Major | contract | R8 / D5 | `test_job_inputs.py` eager branch drops the "Never ask the user for the server's token" assertion (present in `HTTP_STEPS`/detailed text, `server.py:49`) and duplicates instruction fetching instead of reusing `instructions.detailed_text` | open |
+| N1 | Nit | contract + scope | 2.1 | `notes.md:85-86` still says "the environment still runs 0.3.0"; superseded by the pin | open |
+| N2 | Nit | contract | D5 | `instructions.py` eager returns `name+description`, dynamic returns `str(hit)` (schema included) → non-comparable oracles | open |
+| N3 | Nit | contract + scope | 2.1 | stdio initialize handshake copied a third time (`test_discovery_switch`), already drifted (`"2025-06-18"` vs `LATEST_PROTOCOL_VERSION`) | open |
+| N4 | Nit | contract + failure | 2.1 | subprocess env-prefix filter tuple duplicated four times | open |
+| N5 | Nit | contract + failure + scope | 2.1 | launchers assign `sys.argv[i+1]` to `tool_discovery` bypassing the kit lowercaser, so a mixed-case typo silently reads eager | open |
+| N6 | Nit | contract | D1 | nothing tests the `fastmcp<4.3` cap | open |
+| N7 | Nit | contract | 2.3 | the "no cache" record has no regression guard | open |
+| N8 | Nit | failure | 2.1 | `StdioSession.close` kills but doesn't `wait()` the killed child on the `wait(15)` timeout path | open |
+| N9 | Nit | scope | 2.1 | `test_discovery_switch` docstring says "reaches every harness" but covers only the four helper harnesses at explicit mode | open |
+| N10 | Nit | contract | — | `tool_discovery or discovery.mode` re-spelled in three helpers; `create_asgi_app` cleanup edge and `free_port` TOCTOU (pre-existing); `StdioSession.__init__` early-throw orphans child (near-unreachable) | open |
+
+Reviewer status: all three completed (sandbox-denied execution noted; coordinator ran the suite).
+`impl_review.status: changes-requested` (F1–F5 open).
