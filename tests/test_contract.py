@@ -713,6 +713,24 @@ async def test_upload_link_state_codes_match_direct_and_proxied(tmp_path: Path) 
         assert wire(open_e) == wire(open_d)
 
 
+async def _over_the_link_cap(handle: Any, proxied: bool) -> Any:
+    await _call(handle.mcp, proxied, "create_upload_link", {})  # fills the cap of one
+    return await _call(handle.mcp, proxied, "create_upload_link", {})
+
+
+async def test_too_many_open_links_matches_direct_and_proxied(tmp_path: Path) -> None:
+    """The open-link cap (open_links_exceeded) carries an identical envelope through the proxy."""
+    async with (
+        http_server(tmp_path / "e", tool_discovery="eager", upload_link_max_active=1) as eager,
+        http_server(tmp_path / "d", tool_discovery="dynamic", upload_link_max_active=1) as dynamic,
+    ):
+        direct = await _over_the_link_cap(eager, False)
+        proxied = await _over_the_link_cap(dynamic, True)
+        assert direct.is_error and proxied.is_error
+        assert _code(direct) == _code(proxied) == "open_links_exceeded"
+        assert wire(direct) == wire(proxied)
+
+
 async def test_an_unknown_tool_fails_on_both_paths(tmp_path: Path) -> None:
     """A name that isn't a tool fails a direct call and a proxied call alike."""
     async with discovery_pair("stdio", tmp_path) as (eager, dynamic, _kind):
