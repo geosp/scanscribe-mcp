@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: Adopt kit v0.4.0
-status: impl-reviewed
+status: done
 branch: feat/18-typed-tool-contracts
 base: 14529a1159f9910c58a55a6d9213190ef1930df7
 delivers: [R10]
