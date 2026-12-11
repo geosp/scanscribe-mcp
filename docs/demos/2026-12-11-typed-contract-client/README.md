@@ -42,10 +42,12 @@ uv run docs/demos/2026-12-11-typed-contract-client/check_client.py \
 
 ## What CI already covers
 
-The same code paths run in CI without a GPU on fake engines, both transports and both discovery
-modes (`tests/test_demo_contract_client.py`): the whole job against the in-process fake and a real
-stdio subprocess, and the reconciliation against a throwaway server whose `start_ocr_job` reply
-breaks its own schema. See R9 of the plan.
+The same code paths run in CI without a GPU, on fake engines, over both transports and both discovery
+modes (`tests/test_demo_contract_client.py`): a whole Paddle job against the in-process fake, a real
+stdio subprocess, and a real HTTP server (the upload-link flow); a Docling `format=json` job over HTTP
+whose inline text and stored artifact are both validated against the served schema (R7); and the
+reconciliation against a throwaway server whose `start_ocr_job` reply breaks its own schema (R4).
+What CI cannot do is run the **real** engines — that is the live GPU check below. See R9 of the plan.
 
 ## Record (owner-only, task 3.1)
 

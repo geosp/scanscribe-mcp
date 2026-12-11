@@ -1,10 +1,12 @@
 """The typed-contract example client drives a real job and reconciles a validation failure (R4).
 
 The client lives in `docs/demos/2026-12-11-typed-contract-client/check_client.py`. The whole-job
-check runs it against the real fake-engine server through the in-process client and a real stdio
-subprocess, in both discovery modes (R4 scenario 1, R9: fake engines, no GPU). The reconciliation
-check runs the client's start path against the throwaway `tests.demo_probe` server, whose
-``start_ocr_job`` reply breaks its own schema, and proves the client recovers the job id from
+checks run it against the real fake-engine server through the in-process client, a real stdio
+subprocess and a real HTTP subprocess (paddle and a Docling `format=json` job that fetches and
+validates the stored artifact), in both discovery modes — covering R4 scenario 1 "either transport"
+and R7's inline + artifact consumption on fakes (R9: no GPU). The reconciliation check runs the
+client's start path against the throwaway `tests.demo_probe` server, whose ``start_ocr_job`` reply
+breaks its own schema, and proves the client recovers the job id from the failure's
 ``error.details.structured_content`` and submits exactly once — no blind retry (R4 scenario 2).
 """
 
@@ -19,11 +21,13 @@ from typing import Any
 
 import pytest
 from fastmcp import Client
+from fastmcp.client.auth import BearerAuth
 from fastmcp.client.transports import StdioTransport
 
 from . import discovery
-from .demo_probe import PROBE_JOB_ID, reconcile_server, reset_submissions, submissions
+from .demo_probe import first_job_id, reconcile_server, reset_submissions, submissions
 from .fakes import make_pages
+from .http_helpers import TOKEN, http_process
 from .service_helpers import stdio_client
 
 MODES = ["eager", "dynamic"]
@@ -72,12 +76,19 @@ async def reconcile_stdio(mode: str) -> AsyncIterator[Client[Any]]:
         yield client
 
 
+async def _assert_schema_is_load_bearing(contract: Any) -> None:
+    """The advertised schema is fetched, non-null, and validation would run against it (Nit n4)."""
+    for tool in ("start_ocr_job", "get_ocr_job", "get_ocr_result"):
+        assert await contract.output_schema(tool) is not None, f"no advertised schema for {tool}"
+
+
 @pytest.mark.parametrize("mode", MODES)
 async def test_the_client_drives_a_whole_job_in_process(mode: str, tmp_path: Path) -> None:
     """Every non-error reply of a whole job validates against the advertised schema."""
     pages = make_pages(tmp_path / "pages", 3)
     async with stdio_client(tool_discovery=mode) as client:
         contract = cc.Contract(client)
+        await _assert_schema_is_load_bearing(contract)
         result = await cc.drive_job(contract, pages=pages, fmt="text", engine="paddle")
         assert result["pages"] >= 1
         assert result["message"]
@@ -93,9 +104,50 @@ async def test_the_client_drives_a_whole_job_over_stdio(mode: str, tmp_path: Pat
     pages = make_pages(tmp_path / "pages", 2)
     async with stdio_subprocess(mode) as client:
         contract = cc.Contract(client)
+        await _assert_schema_is_load_bearing(contract)
         result = await cc.drive_job(contract, pages=pages, fmt="text", engine="paddle")
         assert result["pages"] >= 1
         assert result["job_id"]
+        with pytest.raises(cc.ContractError) as raised:
+            await contract.call("get_ocr_job", {"job_id": "f" * 32})
+        assert raised.value.code == "unknown_job"
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_the_client_drives_a_whole_job_over_http(mode: str, tmp_path: Path) -> None:
+    """R4 "either transport": the HTTP upload-link flow and result drive complete over a server."""
+    pages = make_pages(tmp_path / "pages", 2)
+    with http_process(tmp_path, "--tool-discovery", mode) as (_process, base):
+        http, http_base = cc._make_http(f"{base}/mcp")
+        async with Client(f"{base}/mcp", auth=BearerAuth(TOKEN)) as client:
+            contract = cc.Contract(client)
+            await _assert_schema_is_load_bearing(contract)
+            result = await cc.drive_job(
+                contract, pages=pages, fmt="text", engine="paddle", http=http, base=http_base
+            )
+            assert result["pages"] >= 1
+            assert result.get("url"), "an HTTP text result carries a stored download URL"
+        http.close()
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_the_client_consumes_a_json_document_over_http(mode: str, tmp_path: Path) -> None:
+    """R7: a Docling `format=json` job's inline text and stored artifact both validate."""
+    pages = make_pages(tmp_path / "pages", 3)
+    with http_process(tmp_path, "--tool-discovery", mode, module="tests.http_docling_launcher") as (
+        _process,
+        base,
+    ):
+        http, http_base = cc._make_http(f"{base}/mcp")
+        async with Client(f"{base}/mcp", auth=BearerAuth(TOKEN)) as client:
+            contract = cc.Contract(client)
+            result = await cc.drive_job(
+                contract, pages=pages, fmt="json", engine="docling", http=http, base=http_base
+            )
+        # drive_job asserted schema==SCHEMA_URI, validated the inline document, and validated the
+        # downloaded artifact against the served document-v1.json (else it raised).
+        assert result["schema"] == cc.SCHEMA_URI
+        http.close()
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -105,14 +157,14 @@ async def test_the_client_reconciles_a_validation_failure_in_process(mode: str) 
     async with Client(reconcile_server(mode).create_mcp_app()) as client:
         contract = cc.Contract(client)
         job_id = await contract.start_job({})
-    assert job_id == PROBE_JOB_ID
+    assert job_id == first_job_id()
     assert submissions() == 1, "the client retried a job whose tool already ran"
 
 
 @pytest.mark.parametrize("mode", MODES)
 async def test_the_client_reconciles_a_validation_failure_over_stdio(mode: str) -> None:
-    """The reconciliation path also recovers the job id over a real stdio subprocess."""
+    """Over stdio, the recovered id is the FIRST submission's, so a blind retry would fail here."""
     async with reconcile_stdio(mode) as client:
         contract = cc.Contract(client)
         job_id = await contract.start_job({})
-    assert job_id == PROBE_JOB_ID
+    assert job_id == first_job_id(), "reconciled a later job than the first the tool created"

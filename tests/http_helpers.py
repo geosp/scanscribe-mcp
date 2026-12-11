@@ -176,10 +176,13 @@ def free_port() -> int:
 
 
 @contextlib.contextmanager
-def http_process(tmp_path: Path, *args: str) -> Iterator[tuple[subprocess.Popen[str], str]]:
-    """The real HTTP server in a process of its own (tests/http_launcher.py), on a free port.
+def http_process(
+    tmp_path: Path, *args: str, module: str = "tests.http_launcher"
+) -> Iterator[tuple[subprocess.Popen[str], str]]:
+    """The real HTTP server in a process of its own (`module`, default `tests.http_launcher`).
 
-    Its stdout and stderr are both in `process.stdout`.
+    Its stdout and stderr are both in `process.stdout`. Pass `module="tests.http_docling_launcher"`
+    to run the Docling fake engine instead of the Paddle one.
     """
     port = free_port()
     if "--tool-discovery" not in args:
@@ -195,7 +198,7 @@ def http_process(tmp_path: Path, *args: str) -> Iterator[tuple[subprocess.Popen[
         "FASTMCP_SHOW_SERVER_BANNER": "false",
     }
     process = subprocess.Popen(
-        [sys.executable, "-m", "tests.http_launcher", *args],
+        [sys.executable, "-m", module, *args],
         cwd=ROOT,
         env=env,
         stdout=subprocess.PIPE,

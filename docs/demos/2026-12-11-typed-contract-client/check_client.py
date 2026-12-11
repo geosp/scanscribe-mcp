@@ -34,6 +34,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import jsonschema
 from fastmcp import Client
 from fastmcp.client.auth import BearerAuth
@@ -107,6 +108,19 @@ class Contract:
         self._schemas[name] = schema
         return schema
 
+    async def _dispatch(self, name: str, arguments: dict[str, Any]) -> Any:
+        """Send `tools/call` through the mode's path: direct in eager, proxied in dynamic.
+
+        The single place the client talks to a tool; `call` and `start_job` share it so the mode
+        branch and the direct/proxied envelope can never drift between the success and reconcile
+        paths.
+        """
+        if await self.detect_mode():
+            return await self.client.call_tool_mcp(
+                CALL_TOOL_NAME, {"name": name, "arguments": arguments}
+            )
+        return await self.client.call_tool_mcp(name, arguments)
+
     async def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Call a tool the way its mode exposes it and return its validated `structuredContent`.
 
@@ -114,21 +128,13 @@ class Contract:
         is validated against the advertised `outputSchema`, so a reply that breaks the contract
         fails here rather than reaching the caller.
         """
-        schema, dynamic = await self._contract(name)
-        if dynamic:
-            result = await self.client.call_tool_mcp(
-                CALL_TOOL_NAME, {"name": name, "arguments": arguments}
-            )
-        else:
-            result = await self.client.call_tool_mcp(name, arguments)
+        schema = await self.output_schema(name)
+        result = await self._dispatch(name, arguments)
         if result.is_error:
             _raise_call(f"tool {name!r} failed", result)
         if schema is not None:
             jsonschema.validate(result.structured_content, schema)
         return result.structured_content or {}
-
-    async def _contract(self, name: str) -> tuple[dict[str, Any] | None, bool]:
-        return await self.output_schema(name), await self.detect_mode()
 
     async def start_job(self, arguments: dict[str, Any]) -> str:
         """Start a job and return its id, reconciling a validation failure instead of retrying.
@@ -140,13 +146,8 @@ class Contract:
         submits again (R4, D5). Any other failure is raised unchanged.
         """
         name = "start_ocr_job"
-        schema, dynamic = await self._contract(name)
-        if dynamic:
-            result = await self.client.call_tool_mcp(
-                CALL_TOOL_NAME, {"name": name, "arguments": arguments}
-            )
-        else:
-            result = await self.client.call_tool_mcp(name, arguments)
+        schema = await self.output_schema(name)
+        result = await self._dispatch(name, arguments)
         if result.is_error:
             error = (result.structured_content or {}).get("error")
             code = error.get("code") if isinstance(error, dict) else None
@@ -193,9 +194,7 @@ async def _await_job(client: Contract, job_id: str, *, max_waits: int = 60) -> d
     raise ContractError(f"job {job_id} never finished")
 
 
-async def _validate_document(
-    http: Any, base: str, schema_text: str, document: str, label: str
-) -> None:
+async def _validate_document(schema_text: str, document: str, label: str) -> None:
     """Check a document JSON against the served schema, without interpreting its text."""
     schema = json.loads(schema_text)
     jsonschema.Draft202012Validator.check_schema(schema)
@@ -236,6 +235,8 @@ async def drive_job(
         arguments["input_path"] = str(pages)
     if engine == "docling":
         arguments["format"] = fmt
+    elif fmt != "text":
+        print(f"  note: --format {fmt} is only meaningful on a Docling server; ignored for Paddle")
 
     job_id = await client.start_job(arguments)
     print(f"  job {job_id} started")
@@ -255,19 +256,17 @@ async def drive_job(
         (contents,) = await client.client.read_resource(SCHEMA_URI)
         schema_text = contents.text
         if result.get("text") is not None:
-            await _validate_document(http, base, schema_text, result["text"], "inline")
+            await _validate_document(schema_text, result["text"], "inline")
         if http is not None and result.get("url"):
             path = result["url"].removeprefix(base) if base else result["url"]
             download = http.get(path, timeout=60)
             download.raise_for_status()
-            await _validate_document(http, base, schema_text, download.text, "artifact")
+            await _validate_document(schema_text, download.text, "artifact")
     return result
 
 
-def _make_http(url: str):
+def _make_http(url: str) -> tuple[httpx.Client, str]:
     """A plain httpx client for uploads and downloads, with the bearer token on its headers."""
-    import httpx
-
     token = os.environ.get("SCANSCRIBE_MCP_TOKEN")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     from urllib.parse import urlsplit
@@ -292,10 +291,11 @@ async def _run(args: argparse.Namespace) -> int:
 
     async with client:
         contract = Contract(client)
-        if args.mode != "detect":
+        forced = args.mode != "detect"
+        if forced:
             contract.dynamic = args.mode == "dynamic"
         mode = "dynamic" if await contract.detect_mode() else "eager"
-        print(f"mode: {mode} (detected), transport: {args.transport}")
+        print(f"mode: {mode} ({'forced' if forced else 'detected'}), transport: {args.transport}")
         pages = Path(args.pages)
         try:
             await drive_job(
@@ -314,6 +314,9 @@ async def _run(args: argparse.Namespace) -> int:
             return 1
         except jsonschema.ValidationError as exc:
             print(f"a reply broke its advertised schema: {exc.message}", file=sys.stderr)
+            return 1
+        except (httpx.HTTPError, OSError) as exc:
+            print(f"a transport or HTTP error (not a contract failure): {exc}", file=sys.stderr)
             return 1
     print("all contract checks passed")
     return 0

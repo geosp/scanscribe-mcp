@@ -18,7 +18,9 @@ from mcp_service_kit import BaseMCPServer, BaseServerConfig, BaseService
 
 from scanscribe_mcp.models import JobReply
 
-# The job id the fake ``start_ocr_job`` "created" before its reply was rejected.
+# The job id the fake ``start_ocr_job`` "created" before its reply was rejected. Each submission
+# appends the running count, so a client that reconciles a later job (or retried) is detectable even
+# over a subprocess, where the counter itself is not observable to the test.
 PROBE_JOB_ID = "job-probe-already-created-0123456789"
 
 _submissions = 0
@@ -26,6 +28,11 @@ _submissions = 0
 
 def submissions() -> int:
     return _submissions
+
+
+def first_job_id() -> str:
+    """The id the very first submission created — what a no-retry client must recover."""
+    return f"{PROBE_JOB_ID}-1"
 
 
 def reset_submissions() -> None:
@@ -48,9 +55,10 @@ class ReconcileService(BaseService):
             global _submissions
             _submissions += 1
             # A job reply shape (so the payload carries a job_id) plus one stray key that
-            # JobReply's extra="forbid" rejects: a plain success that breaks its schema.
+            # JobReply's extra="forbid" rejects: a plain success that breaks its schema. The job id
+            # is unique per submission so a retry or a wrong-job reconciliation is observable.
             payload = {
-                "job_id": PROBE_JOB_ID,
+                "job_id": f"{PROBE_JOB_ID}-{_submissions}",
                 "state": "queued",
                 "input": "folder",
                 "dpi": 200,

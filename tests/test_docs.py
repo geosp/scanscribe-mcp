@@ -123,3 +123,10 @@ def test_the_error_code_table_lists_exactly_the_documented_codes() -> None:
 def test_the_contracts_page_links_the_served_document_schema() -> None:
     """R7: the page names the served document-JSON resource the replies point at."""
     assert "scanscribe://schemas/document-v1.json" in CONTRACTS.read_text()
+
+
+@pytest.mark.parametrize("page", ["README.md", "docs/ARCHITECTURE.md"])
+def test_the_contracts_page_is_linked(page: str) -> None:
+    """Task 2.2: README and ARCHITECTURE point at the contracts page; deleting the link fails."""
+    text = (ROOT / page).read_text()
+    assert "tool-contracts.md" in text, f"{page} does not link the contracts page"

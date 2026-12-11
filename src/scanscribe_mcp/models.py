@@ -165,8 +165,8 @@ class OcrResultReply(ReplyModel):
     )
 
 
-class UploadedFile(BaseModel):
-    """One file uploaded through a link, as ``check_upload`` lists it."""
+class UploadedFile(ReplyModel):
+    """One file uploaded through a link, as ``check_upload`` lists it (also ``extra="forbid"``)."""
 
     id: str = Field(description="The stored document id of the file.")
     filename: str = Field(description="The file's stored name.")
