@@ -103,3 +103,24 @@ Findings merged across the three lenses (duplicate raises collapsed):
 
 Reviewer status: all three completed (sandbox-denied execution noted; coordinator ran the suite).
 `impl_review.status: changes-requested` (F1–F5 open).
+
+## 2026-12-11 · impl-review · phase 01 · round 2 · changes-requested
+
+Reviewed revision: `a54c5b3` (diff base `14529a1`; HEAD `810d5b6` adds only this review markdown).
+Reviewers: contract ✅ · failure ✅ · scope ✅ (policy `later_rounds` = every lens; raw reports in
+`docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-02-{contract,failure,scope}.md`).
+Round-1 Majors F1–F5 and cheap Nits N1–N9 verified fixed by fresh reviewers (contract: F1–F5 hold;
+failure: F2/N8, N4, N5 fixed; scope: Major 2/1 and Nits 1,2,4,5,6 fixed, no phase-02/03 over-delivery).
+N10 stayed closed (accepted). Reviewers could not execute `git`/`pytest` (sandbox denies).
+
+New round-2 findings (duplicate raises collapsed; already-decided items not reopened):
+
+| ID | Sev | Lens(es) | Concern | Finding | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| H1 | Major | scope | R10 / 2.2 | The four ambient cases assert `eager == (discovery.mode == "eager")`, but `discovery.mode` is the same value each harness reads as its default — a tautology that only proves "harness == global", not "global == `--tool-discovery`". The only code copying the CLI option into `discovery.mode` is `conftest.pytest_configure` (`conftest.py:26-27`); if it were silently renamed/removed/no-op, `discovery.mode` stays `dynamic`, all ambient cases pass, and `pytest --tool-discovery eager` false-greens — the exact failure R10 exists to prevent. The `test_discovery_switch.py` docstring overclaims this link. Fix suggested: assert `discovery.mode == request.config.getoption("--tool-discovery")` (non-tautological) | open — round limit reached; engineer decision needed (fix + one confirmatory round / accept / waive) |
+| nA | Nit | contract | R10 / 2.1 | `make_client` honors `discovery.mode` but has no ambient catalog assertion; a future edit dropping the mode stays green (replies are mode-invariant, so it cannot mask a schema rejection) | accepted: behavior-invariant, cannot hide an R10 rejection |
+| nB | Nit | contract | 2.1 | `validator_probe_launcher.py` hand-parses `--tool-discovery` instead of reusing `discovery.parse_mode` | accepted: throwaway probe, valid lowercase literals only |
+| nC | Nit | failure | 2.1 | `service_helpers.stdio_client` calls `service.initialize()` on the line before its `try`, so a throwing `initialize()` would skip `finally: cleanup()` | accepted: pre-existing pattern (mirrors `running_service`), no current caller can trigger it; not introduced by this diff |
+
+Reviewer status: all three completed (contract passed · failure passed · scope changes-requested).
+`impl_review.status: changes-requested` (H1 open; round 2 of round_limit 2 reached).
