@@ -18,15 +18,16 @@ Make a few pages, then run the client. Nothing is OCR'd into this record.
 uv run docs/demos/2026-12-11-typed-contract-client/make_pages.py /tmp/contract-pages 3
 ```
 
-stdio (Paddle), both discovery modes:
+stdio (Paddle), both discovery modes — the discovery mode belongs to the **server**, so set it in the
+`--command`, and the client's `--mode` must match it (a mismatch is reported, not silently followed):
 
 ```bash
 uv run docs/demos/2026-12-11-typed-contract-client/check_client.py \
   --transport stdio --mode eager \
-  --command "uv run scanscribe-mcp" --pages /tmp/contract-pages
+  --command "uv run scanscribe-mcp --tool-discovery eager" --pages /tmp/contract-pages
 uv run docs/demos/2026-12-11-typed-contract-client/check_client.py \
   --transport stdio --mode dynamic \
-  --command "uv run scanscribe-mcp" --pages /tmp/contract-pages
+  --command "uv run scanscribe-mcp --tool-discovery dynamic" --pages /tmp/contract-pages
 ```
 
 HTTP (Docling) with a `format=json` job, which also validates the document JSON against the served
@@ -43,10 +44,12 @@ uv run docs/demos/2026-12-11-typed-contract-client/check_client.py \
 ## What CI already covers
 
 The same code paths run in CI without a GPU, on fake engines, over both transports and both discovery
-modes (`tests/test_demo_contract_client.py`): a whole Paddle job against the in-process fake, a real
-stdio subprocess, and a real HTTP server (the upload-link flow); a Docling `format=json` job over HTTP
-whose inline text and stored artifact are both validated against the served schema (R7); and the
-reconciliation against a throwaway server whose `start_ocr_job` reply breaks its own schema (R4).
+modes (`tests/test_demo_contract_client.py`): the command-line entry point (`main`) is driven end to
+end on stdio and HTTP in both modes and a client/server mode mismatch is checked; and separately a
+whole Paddle job runs against the in-process fake, a real stdio subprocess, and a real HTTP server (the
+upload-link flow); a Docling `format=json` job over HTTP whose inline text and stored artifact are both
+validated against the served schema (R7); and the reconciliation against a throwaway server whose
+`start_ocr_job` reply breaks its own schema (R4).
 What CI cannot do is run the **real** engines — that is the live GPU check below. See R9 of the plan.
 
 ## Record (owner-only, task 3.1)
