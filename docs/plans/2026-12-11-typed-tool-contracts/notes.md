@@ -192,10 +192,12 @@ shape.
   Not `MCP_TOOL_DISCOVERY=eager`: `conftest.py` deletes `MCP_*` in-process and the launchers see no
   CLI flag, so the environment is not a channel (D5); the harness switch is.
 - R10 pre-check result (task 2.2): on a CPU checkout with fake engines, the whole suite is green
-  in both modes — `dynamic` (default) and `--tool-discovery eager`, 344 tests each, 2026-12-11 —
-  proving the untyped 0.3→0.4 upgrade behavior-neutral before any `outputSchema` lands. The ambient
-  no-flag cases in `tests/test_discovery_switch.py` keep the eager run honest: they assert each
-  harness's catalog equals the run's mode, so a broken switch fails rather than false-greening.
+  in both modes — `dynamic` (default) and `--tool-discovery eager`, 345 tests each, 2026-12-11 —
+  proving the untyped 0.3→0.4 upgrade behavior-neutral before any `outputSchema` lands. The switch
+  is guarded on both links: `test_ambient_mode_is_the_configured_option` pins conftest→global
+  (`discovery.mode` equals the configured `--tool-discovery` option, so a broken `pytest_configure`
+  fails an eager run rather than false-greening as dynamic — mutation-confirmed), and the ambient
+  no-flag catalog cases pin global→harness (each harness's catalog equals the run's mode).
 
 ## D6 · Docs placement
 

@@ -6,8 +6,11 @@ Two things are checked, for each of the in-process and subprocess harnesses:
   interface;
 - the *ambient* default (a harness built with no mode at all) lands on the run's mode
   (`discovery.mode`, set from `pytest --tool-discovery`), which is what makes a whole-suite eager
-  run real rather than only-the-smoke-test eager (R10): if the conftest→global→harness/launcher
-  wiring breaks, an ambient case here fails instead of silently running every harness dynamic.
+  run real rather than only-the-smoke-test eager (R10). Two independent links, not one tautology:
+  `test_ambient_mode_is_the_configured_option` pins conftest→global (it asserts `discovery.mode`
+  equals the configured `--tool-discovery` option, so a silent `pytest_configure` break fails an
+  eager run rather than false-greening it as dynamic); each ambient catalog case pins that global
+  to its harness (a harness that ignores `discovery.mode` fails).
 """
 
 from __future__ import annotations
@@ -76,6 +79,18 @@ async def test_http_subprocess(eager: bool, tmp_path: Path) -> None:
 
 
 # --- ambient default: a no-mode harness lands on the run's mode ------------------------------
+
+
+def test_ambient_mode_is_the_configured_option(request: pytest.FixtureRequest) -> None:
+    """Pin the conftest→global copy so an eager run cannot false-green (R10, scope H1).
+
+    `getoption` is filled by pytest's own option machinery, independent of `pytest_configure`, so
+    comparing `discovery.mode` to it proves the copy in `conftest.pytest_configure` actually ran.
+    The ambient catalog cases are tautological about this value (each harness reads the same
+    `discovery.mode` it asserts against); only this assertion catches a broken or removed
+    `pytest_configure`, which would otherwise leave an eager run silently dynamic.
+    """
+    assert discovery.mode == request.config.getoption("--tool-discovery")
 
 
 async def test_ambient_in_process_stdio() -> None:
