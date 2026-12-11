@@ -30,23 +30,56 @@ class _Flagged(Protocol):
     unreadable_pages: list[int] | None
 
 
-@contextmanager
-def tool_errors(tool: str) -> Iterator[None]:
-    """Report a caller's mistake to the client as a tool error.
+class _ToolCall:
+    """Where a guarded tool call stashes its success result or the exception that failed it."""
 
-    The service raises ValueError only with messages meant for the caller, which never hold
-    server paths (D11). Any other exception becomes "<tool> failed (<class>)" and is logged by
-    class only: its text, or a traceback fastmcp would log, may hold a path (R22).
+    result: ToolResult | None = None
+    exc: BaseException | None = None
+
+
+@contextmanager
+def tool_errors(tool: str) -> Iterator[_ToolCall]:
+    """Guard a tool body: return a success result, or an error result from the exception.
+
+    A caller's mistake — a ``ValueError`` carrying a code — becomes an error result with the
+    ``{"error": ...}`` envelope (R5); anything else stays text-only ``"<tool> failed (<class>)"``,
+    logged by class alone, because its text or a traceback fastmcp would log may hold a path (R22).
+    A raise cannot carry structured content, so every failure is *returned* as
+    ``ToolResult(is_error=True)``; the exception never escapes the tool. Call ``finish`` after the
+    block with the call's ``result`` to send it.
     """
+    call = _ToolCall()
     try:
-        yield
-    except ToolError:
-        raise
-    except ValueError as exc:
-        raise ToolError(str(exc)) from exc
-    except Exception as exc:
-        logger.warning("tool %s failed (%s)", tool, type(exc).__name__)
-        raise ToolError(f"{tool} failed ({type(exc).__name__})") from None
+        yield call
+    except Exception as exc:  # noqa: BLE001 — reported by ``finish``, never re-raised
+        call.exc = exc
+
+
+def _error_result(tool: str, exc: BaseException) -> ToolResult:
+    """The error ``ToolResult`` for an exception: a coded envelope, or text only."""
+    if isinstance(exc, ValueError):
+        message = str(exc)
+        error: dict[str, Any] = {
+            "code": getattr(exc, "code", "invalid_arguments"),
+            "message": message,
+        }
+        details = getattr(exc, "details", None)
+        if details:
+            error["details"] = details
+        return ToolResult(content=message, structured_content={"error": error}, is_error=True)
+    if isinstance(exc, ToolError):
+        # Matches a raised ToolError's wire shape: the flag and text, no code.
+        return ToolResult(content=str(exc), is_error=True)
+    logger.warning("tool %s failed (%s)", tool, type(exc).__name__)
+    return ToolResult(content=f"{tool} failed ({type(exc).__name__})", is_error=True)
+
+
+def finish(call: _ToolCall, tool: str) -> ToolResult:
+    """Return the call's success result, or the error result for the exception that failed it."""
+    if call.exc is None:
+        assert call.result is not None
+        return call.result
+    return _error_result(tool, call.exc)
 
 
 def job_fields(job: Job, now: float) -> dict[str, Any]:

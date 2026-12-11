@@ -47,14 +47,14 @@ transports, with fake engines.
 
 ### 3. Error envelope
 
-- [ ] 3.1 Give branchable service failures `ValueError` subclasses carrying stable codes
+- [x] 3.1 Give branchable service failures `ValueError` subclasses carrying stable codes
   (service stays MCP-free), and route all six tools' mapped exceptions and direct
   `ToolError` raises through one shared `results.py` mapper that *returns*
   `ToolResult(is_error=True)` with the envelope — raises cannot carry structured content,
   and no tool grows its own handler (notes.md#d4); keep `isError: true`, keep text,
   keep the no-paths rule (R5). Verify: each code's test asserts `error.code` and equal
   text semantics; grep shows error construction only in `results.py`.
-- [ ] 3.2 Keep unmapped failures text-only through `tool_errors`, and prove a raised
+- [x] 3.2 Keep unmapped failures text-only through `tool_errors`, and prove a raised
   `ToolError` and a returned error result reach the client identically in structure
   (flag + code-or-absence) in both modes (R5). Verify: parity test.
 

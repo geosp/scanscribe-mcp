@@ -37,6 +37,7 @@ from python_multipart.multipart import parse_options_header
 from scanscribe import IMAGE_EXTENSIONS
 
 from .documents import ID_PATTERN, DocumentStore, PendingDocument, StoredDocument, safe_filename
+from .errors import ToolProblem
 
 GRANT_RETENTION_S = 24 * 3600
 FIELD_LIMIT = 64 * 1024
@@ -360,8 +361,10 @@ class UploadReceiver:
 # --- turning uploads into a scanscribe input (D7, D12, R17, R18, R29) -----------------------
 
 
-class InputRefused(ValueError):
+class InputRefused(ToolProblem):
     """An upload or document that can't be a job's input; the message is safe for the caller."""
+
+    code = "invalid_arguments"
 
 
 PDF, ZIP, IMAGES = "pdf", "zip", "images"

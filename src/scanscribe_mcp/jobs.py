@@ -16,6 +16,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .errors import QueueFullError, UnknownJobError
+
+__all__ = ["QueueFullError", "UnknownJobError"]
+
 Clock = Callable[[], float]
 
 
@@ -105,14 +109,6 @@ class Job:
         return self.state in FINAL_STATES
 
 
-class QueueFullError(ValueError):
-    """The queue already holds its limit of queued jobs (R6)."""
-
-
-class UnknownJobError(ValueError):
-    """No job has this id, or it was purged."""
-
-
 def new_job_id() -> str:
     return uuid.uuid4().hex
 
@@ -146,7 +142,8 @@ class JobTable:
             queued = sum(1 for job in self._jobs.values() if job.state is JobState.QUEUED)
             if queued >= self.max_queued:
                 raise QueueFullError(
-                    f"the queue is full ({self.max_queued} jobs waiting); try again later"
+                    f"the queue is full ({self.max_queued} jobs waiting); try again later",
+                    details={"max_queued": self.max_queued},
                 )
             job = Job(
                 id=job_id or new_job_id(), input=job_input, options=options, created=self.clock()
@@ -292,7 +289,9 @@ class JobTable:
     def _find(self, job_id: str) -> Job:
         job = self._jobs.get(job_id)
         if job is None:
-            raise UnknownJobError(f"no job with id {job_id!r}; it may have expired")
+            raise UnknownJobError(
+                f"no job with id {job_id!r}; it may have expired", details={"job_id": job_id}
+            )
         return job
 
     def _finish(self, job: Job, state: JobState) -> None:
