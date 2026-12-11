@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
+from ...models import UploadedFile, UploadStatusReply
 from ...ocr_service import OcrService
 from ...results import reply
 
@@ -53,15 +54,15 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                 break  # nothing more can arrive
             await asyncio.sleep(min(POLL_S, max(deadline - loop.time(), 0)))
 
-        files: list[dict[str, Any]] = []
+        files: list[UploadedFile] = []
         for doc_id in grant.files:
             stored = store.get(doc_id)
             if stored is not None:
-                files.append({"id": stored.id, "filename": stored.filename, "size": stored.size})
+                files.append(UploadedFile(id=stored.id, filename=stored.filename, size=stored.size))
         if files:
             lines = [
                 f"{len(files)} file(s) uploaded:",
-                *(f"- {f['filename']} ({f['size']} bytes), id {f['id']}" for f in files),
+                *(f"- {f.filename} ({f.size} bytes), id {f.id}" for f in files),
             ]
         else:
             lines = ["No files uploaded yet."]
@@ -76,13 +77,13 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
         if files and not grant.requests:
             lines.append(f"Start the OCR with start_ocr_job(upload_id={upload_id!r}).")
         return reply(
-            lines,
-            {
-                "upload_id": upload_id,
-                "files": files,
-                "in_progress": grant.requests,
-                "remaining": grant.remaining if links.open(grant) else 0,
-                "expired": links.expired(grant),
-                "closed": grant.closed,
-            },
+            UploadStatusReply(
+                upload_id=upload_id,
+                files=files,
+                in_progress=grant.requests,
+                remaining=grant.remaining if links.open(grant) else 0,
+                expired=links.expired(grant),
+                closed=grant.closed,
+                message="\n".join(lines),
+            )
         )

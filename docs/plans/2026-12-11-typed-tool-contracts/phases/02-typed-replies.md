@@ -23,12 +23,12 @@ transports, with fake engines.
 
 ### 1. Reply models and builders
 
-- [ ] 1.1 Add `src/scanscribe_mcp/models.py` with the reply models from the audit
+- [x] 1.1 Add `src/scanscribe_mcp/models.py` with the reply models from the audit
   (notes.md#audit): job replies shared by start/get/cancel, result-read and result-write
   replies, upload-link and upload-status replies; enums for `state`, `step`, `input`,
   `engine`; a field description everywhere (R1, D3). Verify: `mypy` clean;
   `model_json_schema()` of each model matches the audit's presence rules.
-- [ ] 1.2 Convert all reply construction to typed models: `results.py` helpers (`job_fields`,
+- [x] 1.2 Convert all reply construction to typed models: `results.py` helpers (`job_fields`,
   `reply`, `job_summary`, `flagged_pages` consumers) plus the three tools' inline structured
   dicts (`get_ocr_result` read and write, `check_upload`, `create_upload_link`), with
   builders setting exactly the keys the current code sets (`exclude_unset`) and prose

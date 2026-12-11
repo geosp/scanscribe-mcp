@@ -10,6 +10,7 @@ from fastmcp.tools import ToolResult
 from pydantic import Field
 
 from ...config import MAX_FILES_PER_LINK
+from ...models import UploadLinkReply
 from ...ocr_service import OcrService
 from ...results import reply, tool_errors
 
@@ -57,12 +58,12 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             f"check_upload(upload_id={grant.upload_id!r}, wait_s=60) shows what arrived.",
         ]
         return reply(
-            lines,
-            {
-                "upload_url": url,
-                "upload_id": grant.upload_id,
-                "expires_in_s": ocr.uploads.ttl_s,
-                "max_files": count,
-                "max_bytes": grant.max_bytes,
-            },
+            UploadLinkReply(
+                upload_url=url,
+                upload_id=grant.upload_id,
+                expires_in_s=ocr.uploads.ttl_s,
+                max_files=count,
+                max_bytes=grant.max_bytes,
+                message="\n".join(lines),
+            )
         )

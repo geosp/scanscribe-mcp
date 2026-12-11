@@ -9,8 +9,9 @@ from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
+from ...jobs import JobState
 from ...ocr_service import OcrService
-from ...results import job_fields, job_summary, reply, tool_errors
+from ...results import job_reply, job_summary, reply, tool_errors
 
 POLL_S = 0.5
 
@@ -44,8 +45,9 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             if job.is_final or remaining <= 0:
                 break
             await asyncio.sleep(min(POLL_S, remaining))
-        fields = job_fields(job, ocr.clock())
+        fields = job_reply(job, ocr.clock())
         lines = [job_summary(fields)]
-        if job.state == "succeeded":
+        if job.state is JobState.SUCCEEDED:
             lines.append(f"Get the text with get_ocr_result(job_id={job.id!r}).")
-        return reply(lines, fields)
+        fields.message = "\n".join(lines)
+        return reply(fields)

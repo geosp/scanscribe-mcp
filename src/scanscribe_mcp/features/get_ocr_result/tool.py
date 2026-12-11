@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -10,6 +10,7 @@ from fastmcp.tools import ToolResult
 from pydantic import Field
 
 from ...jobs import Job
+from ...models import OcrResultReply
 from ...ocr_service import SCHEMA_URI, OcrService
 from ...results import flagged_lines, flagged_pages, reply, tool_errors
 
@@ -73,21 +74,18 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                 job = ocr.get_job(job_id)
                 flagged = flagged_pages(job)
             schema_field, schema = schema_fields(job)
-            return reply(
-                [
-                    f"Wrote {total} pages ({chars} characters) to {path}.",
-                    *schema,
-                    *flagged_lines(flagged),
-                ],
-                {
-                    "job_id": job_id,
-                    "output_path": str(path),
-                    "pages": total,
-                    "chars": chars,
-                    **schema_field,
-                    **flagged,
-                },
-            )
+            m = OcrResultReply(job_id=job_id, pages=total, message="")
+            m.output_path = str(path)
+            m.chars = chars
+            if "schema" in schema_field:
+                m.schema_resource = schema_field["schema"]
+            if flagged:
+                m.truncated_pages = flagged["truncated_pages"]
+                m.unreadable_pages = flagged["unreadable_pages"]
+            m.message = "\n".join(
+                [f"Wrote {total} pages ({chars} characters) to {path}.", *schema, *flagged_lines(m)]
+            )  # fmt: skip
+            return reply(m)
         with tool_errors("get_ocr_result"):
             result = ocr.result(job_id, first_page, last_page)
             document = ocr.result_document(job_id)
@@ -95,29 +93,29 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             flagged = flagged_pages(job)
         limit = ocr.config.max_inline_chars
         schema_field, schema = schema_fields(job)
-        structured: dict[str, Any] = {
-            "job_id": job_id,
-            "pages": result.total_pages,
-            "first_page": result.first_page,
-            "last_page": result.last_page,
-            "next_first_page": result.next_first_page,
-            "inline": result.text is not None,
-            # The text itself, for clients that show the model only structured content.
-            "text": result.text,
-            **schema_field,
-            **flagged,
-        }
+        m = OcrResultReply(job_id=job_id, pages=result.total_pages, message="")
+        m.first_page = result.first_page
+        m.last_page = result.last_page
+        m.next_first_page = result.next_first_page
+        m.inline = result.text is not None
+        # The text itself, for clients that show the model only structured content.
+        m.text = result.text
+        if "schema" in schema_field:
+            m.schema_resource = schema_field["schema"]
+        if flagged:
+            m.truncated_pages = flagged["truncated_pages"]
+            m.unreadable_pages = flagged["unreadable_pages"]
         ways = ["ask for page ranges with first_page and last_page"]
         download: list[str] = []
         if document is not None:
-            structured["document"] = document.id
-            structured["url"] = document.url
+            m.document = document.id
+            m.url = document.url
             download = [f"Download the whole text: {document.url} (document id {document.id})."]
             ways.insert(0, "download it from the URL above")
         if ocr.local_paths:
             ways.append("pass output_path to write the whole text to a local file")
         if first_page is None and last_page is None:
-            structured["chars"] = result.chars
+            m.chars = result.chars
             if result.text is not None and result.next_first_page is not None:
                 # A whole JSON result over the limit comes back cut, as one document (D3, R6).
                 lines = [
@@ -128,23 +126,26 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                     f"first_page={result.next_first_page}.",
                     *schema,
                 ]
-                return reply([*lines, *flagged_lines(flagged)], structured, result.text)
+                m.message = "\n".join([*lines, *flagged_lines(m)])
+                return reply(m, result.text)
             if result.text is not None:
                 lines = [
                     f"Job {job_id}: {result.total_pages} pages, {result.chars} characters.",
                     *download,
                     *schema,
                 ]
-                return reply([*lines, *flagged_lines(flagged)], structured, result.text)
+                m.message = "\n".join([*lines, *flagged_lines(m)])
+                return reply(m, result.text)
             lines = [
                 f"Job {job_id}: {result.total_pages} pages, {result.chars} characters, more than "
                 f"the {limit}-character inline limit, so no text is returned here.",
                 *download,
                 "To get it, " + ", or ".join(ways) + ".",
                 *schema,
-                *flagged_lines(flagged),
+                *flagged_lines(m),
             ]
-            return reply(lines, structured)
+            m.message = "\n".join(lines)
+            return reply(m)
         if result.text is None:
             lines = [
                 f"Page {first_page or 1} alone is longer than the {limit}-character inline "
@@ -153,7 +154,8 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             ]
             if ocr.local_paths:
                 lines.append("Pass output_path to write the whole text to a local file.")
-            return reply([*lines, *schema], structured)
+            m.message = "\n".join([*lines, *schema])
+            return reply(m)
         lines = [
             f"Pages {result.first_page} to {result.last_page} of {result.total_pages}.",
             *download,
@@ -163,4 +165,5 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                 f"The range was cut at the {limit}-character inline limit; continue with "
                 f"first_page={result.next_first_page}."
             )
-        return reply([*lines, *schema, *flagged_lines(flagged)], structured, result.text)
+        m.message = "\n".join([*lines, *schema, *flagged_lines(m)])
+        return reply(m, result.text)

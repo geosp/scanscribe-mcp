@@ -35,6 +35,10 @@ from .fakes import FakeDocumentEngineFactory, FakeEngineFactory, make_pages
 from .http_helpers import http_server, new_link, png, send
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "replies.json"
+# The goldens embed this working directory in file paths (output_path, error text), so the parity
+# test replays capture() at the same fixed path for a byte-for-byte comparison. It is synthetic:
+# generated images and the fake engine's output, never book material.
+RECORD_TMP = Path("/tmp/kilo/contract_fixtures")
 
 ID_KEYS = {"job_id", "upload_id", "document", "id"}
 SECOND_KEYS = {"queued_seconds", "run_seconds", "page_seconds"}
@@ -303,7 +307,7 @@ async def capture(tmp: Path) -> dict[str, str]:
 def main() -> None:
     import sys
 
-    tmp = Path("/tmp/kilo/contract_fixtures")
+    tmp = RECORD_TMP
     if tmp.exists():
         import shutil
 

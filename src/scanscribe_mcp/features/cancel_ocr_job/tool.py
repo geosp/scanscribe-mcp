@@ -10,7 +10,7 @@ from pydantic import Field
 
 from ...jobs import JobState
 from ...ocr_service import OcrService
-from ...results import job_fields, reply, tool_errors
+from ...results import job_reply, reply, tool_errors
 
 DESCRIPTIONS = {
     "paddle": "Cancel a job: a queued job at once, a running job before its next page",
@@ -30,8 +30,8 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
     ) -> ToolResult:
         with tool_errors("cancel_ocr_job"):
             job, changed = ocr.cancel_job(job_id)
-        fields = job_fields(job, ocr.clock())
-        fields["cancel_requested"] = changed
+        fields = job_reply(job, ocr.clock())
+        fields.cancel_requested = changed
         if job.state is JobState.CANCELLED and changed:
             line = f"Job {job.id} was cancelled before it started."
         elif job.state is JobState.RUNNING and ocr.engine == "docling":
@@ -48,4 +48,5 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             )
         else:
             line = f"Job {job.id} has already finished as {job.state}; nothing was cancelled."
-        return reply([line], fields)
+        fields.message = line
+        return reply(fields)
