@@ -9,6 +9,7 @@ from typing import Any
 
 import scanscribe
 from fastmcp import Client
+from mcp_service_kit import BaseServerConfig
 from scanscribe import DocumentResult
 
 from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
@@ -17,6 +18,7 @@ from scanscribe_mcp.ocr_service import OcrService
 from scanscribe_mcp.server import ScanscribeMCPServer
 from scanscribe_mcp.service import ScanscribeMCPService
 
+from . import discovery
 from .fakes import FakeDocumentEngineFactory, FakeEngineFactory
 
 
@@ -91,10 +93,16 @@ def wait_until(service: OcrService, job_id: str, step: Step, page: int | None = 
 
 @asynccontextmanager
 async def stdio_client(
-    document_factory: FakeDocumentEngineFactory | None = None, **ocr: Any
+    document_factory: FakeDocumentEngineFactory | None = None,
+    *,
+    tool_discovery: discovery.Mode | None = None,
+    **ocr: Any,
 ) -> AsyncIterator[Client[Any]]:
     """A client of an in-process stdio server with fake engines."""
-    config = AppConfig(ocr=ScanscribeMcpConfig(**ocr))
+    config = AppConfig(
+        server=BaseServerConfig(tool_discovery=tool_discovery or discovery.mode),
+        ocr=ScanscribeMcpConfig(**ocr),
+    )
     service = ScanscribeMCPService(config, FakeEngineFactory(), document_factory)
     server = ScanscribeMCPServer(config.server, service)
     service.initialize()

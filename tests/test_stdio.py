@@ -14,6 +14,7 @@ from typing import IO, Any
 import mcp_types
 import pytest
 
+from . import discovery
 from .fakes import make_pages
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +24,8 @@ class StdioSession:
     """Speaks raw JSON-RPC to the server and keeps every line it writes to stdout."""
 
     def __init__(self, *args: str) -> None:
+        if "--tool-discovery" not in args:
+            args = (*args, "--tool-discovery", discovery.mode)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("MCP_", "SCANSCRIBE_MCP_"))}
         self.process = subprocess.Popen(
             [sys.executable, "-m", "tests.stdio_launcher", *args],

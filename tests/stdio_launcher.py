@@ -1,6 +1,6 @@
 """Run the real server over stdio with the fake engine, for the stdio subprocess test (D3, D10).
 
-    python -m tests.stdio_launcher [--print-before-start]
+    python -m tests.stdio_launcher [--print-before-start] [--tool-discovery dynamic|eager]
 
 The fake engine prints to stdout while it recognizes, as a stray library might. With
 --print-before-start, one line is printed before the server starts: the transport can't protect
@@ -25,6 +25,8 @@ def main() -> None:
         print("stray output before the server starts", flush=True)
     config = AppConfig()
     config.server.transport = "stdio"
+    if "--tool-discovery" in sys.argv:
+        config.server.tool_discovery = sys.argv[sys.argv.index("--tool-discovery") + 1]
     service = ScanscribeMCPService(config, FakeEngineFactory(print_to_stdout=True))
     ScanscribeMCPServer(config.server, service).run()
 

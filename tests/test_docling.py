@@ -27,6 +27,7 @@ from scanscribe_mcp.service import ScanscribeMCPService
 
 from .fakes import FakeClock, FakeDocumentEngineFactory, FakeEngineFactory, make_pages
 from .http_helpers import http_server
+from .instructions import detailed_text, tool_descriptions
 from .service_helpers import docling, exported, running_service, stdio_client, wait_for, wait_until
 
 
@@ -300,14 +301,10 @@ def test_a_cancel_stops_after_the_batch(tmp_path: Path) -> None:
 @pytest.mark.parametrize("engine", ["paddle", "docling"])
 async def test_instructions_and_descriptions_follow_the_engine(tmp_path: Path, engine: str) -> None:
     async with stdio_client(FakeDocumentEngineFactory(), engine=engine) as client:
-        detailed = (await client.call_tool("get_instructions", {})).structured_content
-        assert detailed is not None
-        text = detailed["result"]
-        search = await client.call_tool("search_tools", {"query": "ocr job result cancel"})
-        assert search.structured_content is not None
-        tools = {hit["name"]: hit for hit in search.structured_content["result"]}
+        text = await detailed_text(client)
+        tools = await tool_descriptions(client, "ocr job result cancel")
     start, result, cancel = (
-        str(tools[name]) for name in ("start_ocr_job", "get_ocr_result", "cancel_ocr_job")
+        tools[name] for name in ("start_ocr_job", "get_ocr_result", "cancel_ocr_job")
     )
     if engine == "docling":
         assert "Leave out lang and columns" in text and "<!-- page N -->" in text

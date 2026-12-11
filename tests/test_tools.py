@@ -23,6 +23,7 @@ from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
 from scanscribe_mcp.server import ScanscribeMCPServer
 from scanscribe_mcp.service import ScanscribeMCPService
 
+from . import discovery
 from .fakes import FakeEngineFactory, make_images, make_pages
 
 ALL_TOOLS = {
@@ -44,12 +45,18 @@ async def make_client() -> AsyncIterator[MakeClient]:
     clients: list[Client[Any]] = []
 
     async def make(
-        factory: FakeEngineFactory | None = None, transport: str = "stdio", **ocr: Any
+        factory: FakeEngineFactory | None = None,
+        transport: str = "stdio",
+        *,
+        tool_discovery: discovery.Mode | None = None,
+        **ocr: Any,
     ) -> Client[Any]:
         config = AppConfig(
             # Phase 01 has no token yet, so an HTTP test server runs with auth off.
             server=BaseServerConfig(  # type: ignore[arg-type]
-                transport=transport, auth_enabled=transport != "http"
+                transport=transport,
+                auth_enabled=transport != "http",
+                tool_discovery=tool_discovery or discovery.mode,
             ),
             ocr=ScanscribeMcpConfig(**ocr),
         )
@@ -87,9 +94,10 @@ async def finish(client: Client[Any], job_id: str) -> dict[str, Any]:
 async def test_dynamic_discovery_hides_and_finds_the_six_tools(
     make_client: MakeClient, tmp_path: Path
 ) -> None:
-    """In dynamic mode (kit 0.3's default) the client sees only the discovery interface, and
-    reaches the six tools through search_tools and the call_tool proxy."""
-    client = await make_client()
+    """In dynamic mode (the kit default) the client sees only the discovery interface, and
+    reaches the six tools through search_tools and the call_tool proxy. Pinned to dynamic so it
+    checks that interface in both global runs."""
+    client = await make_client(tool_discovery="dynamic")
     assert {tool.name for tool in await client.list_tools()} == {
         "search_tools",
         "call_tool",

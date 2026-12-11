@@ -28,6 +28,7 @@ from scanscribe_mcp.ocr_service import (
 
 from .fakes import FakeDocumentEngineFactory, make_pages
 from .http_helpers import http_server
+from .instructions import detailed_text, tool_descriptions
 from .service_helpers import docling, exported, running_service, stdio_client, wait_for
 
 SCHEMA = json.loads(SCHEMA_FILE.read_text())
@@ -334,18 +335,16 @@ async def test_text_and_markdown_replies_have_no_schema(tmp_path: Path) -> None:
 @pytest.mark.parametrize("engine", ["paddle", "docling"])
 async def test_descriptions_name_json_and_its_schema_on_docling(engine: str) -> None:
     async with stdio_client(FakeDocumentEngineFactory(), engine=engine) as client:
-        detailed = (await client.call_tool("get_instructions", {})).structured_content
-        search = await client.call_tool("search_tools", {"query": "ocr job result"})
-    assert detailed is not None and search.structured_content is not None
-    tools = {hit["name"]: str(hit) for hit in search.structured_content["result"]}
-    texts = [detailed["result"], tools["start_ocr_job"], tools["get_ocr_result"]]
+        detailed = await detailed_text(client)
+        tools = await tool_descriptions(client, "ocr job result")
+    texts = [detailed, tools["start_ocr_job"], tools["get_ocr_result"]]
     for text in texts:
         if engine == "docling":
             assert "json" in text.lower() and SCHEMA_URI in text
         else:  # `format`'s shared description names json "on a Docling server"; nothing more
             assert SCHEMA_URI not in text
     if engine == "paddle":
-        assert "json" not in detailed["result"].lower()
+        assert "json" not in detailed.lower()
 
 
 # --- implementation review round 1 (I1-I3, I8) ---------------------------------------------

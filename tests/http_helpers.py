@@ -24,6 +24,7 @@ from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
 from scanscribe_mcp.server import ScanscribeMCPServer
 from scanscribe_mcp.service import ScanscribeMCPService
 
+from . import discovery
 from .fakes import FakeDocumentEngineFactory, FakeEngineFactory
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,14 +33,24 @@ TOKEN = "test-token-not-a-secret"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
-def http_config(tmp_path: Path, *, auth: bool = True, **ocr: Any) -> AppConfig:
+def http_config(
+    tmp_path: Path,
+    *,
+    auth: bool = True,
+    tool_discovery: discovery.Mode | None = None,
+    **ocr: Any,
+) -> AppConfig:
     ocr.setdefault("output_dir", tmp_path / "data" / "documents")
     ocr.setdefault("work_dir", tmp_path / "data" / "work")
     ocr.setdefault("public_base_url", BASE_URL)
     if auth:
         ocr.setdefault("token", SecretStr(TOKEN))
     return AppConfig(
-        server=BaseServerConfig(transport="http", auth_enabled=auth),  # type: ignore[arg-type]
+        server=BaseServerConfig(
+            transport="http",  # type: ignore[arg-type]
+            auth_enabled=auth,
+            tool_discovery=tool_discovery or discovery.mode,
+        ),
         ocr=ScanscribeMcpConfig(**ocr),
     )
 
@@ -63,10 +74,11 @@ async def http_server(
     factory: FakeEngineFactory | None = None,
     *,
     auth: bool = True,
+    tool_discovery: discovery.Mode | None = None,
     document_factory: FakeDocumentEngineFactory | None = None,
     **ocr: Any,
 ) -> AsyncIterator[HttpServer]:
-    config = http_config(tmp_path, auth=auth, **ocr)
+    config = http_config(tmp_path, auth=auth, tool_discovery=tool_discovery, **ocr)
     service = ScanscribeMCPService(config, factory or FakeEngineFactory(), document_factory)
     server = ScanscribeMCPServer(config.server, service)
     app = server.create_asgi_app()
@@ -171,6 +183,8 @@ def http_process(tmp_path: Path, *args: str) -> Iterator[tuple[subprocess.Popen[
     Its stdout and stderr are both in `process.stdout`.
     """
     port = free_port()
+    if "--tool-discovery" not in args:
+        args = (*args, "--tool-discovery", discovery.mode)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("MCP_", "SCANSCRIBE_MCP_"))}
     env |= {
         "MCP_HOST": "127.0.0.1",
