@@ -1,13 +1,13 @@
 ---
 phase: 3
 title: Programmatic example, docs, live check
-status: draft
+status: approved
 branch: null
 base: null
 delivers: [R4, R7]
 design_review: { status: passed, rounds: 2, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
-approved: null
+approved: 2026-12-11
 ---
 
 # Phase 03 · Programmatic example, docs, live check

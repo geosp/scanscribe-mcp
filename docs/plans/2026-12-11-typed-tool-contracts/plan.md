@@ -1,12 +1,12 @@
 ---
 title: Discoverable, typed MCP tool contracts
-status: draft
+status: approved
 created: 2026-12-11
 updated: 2026-12-11
 risk: rigorous
 triggers: [public-contract, migration]
 design_review: { status: passed, rounds: 2, last: 2026-12-11 }
-approved: null
+approved: 2026-12-11
 adr_review: null
 ---
 

@@ -64,3 +64,9 @@ sites and conftest handling re-checked line by line (codebase fit's "Revisions v
 | G19 | Nit | zoom out | R4 pinned `error.details.structured_content` before observation | fixed: key fixed by task 3.1 (same fix as G3) |
 | G20 | Nit | zoom out | recipe must validate only non-error results | fixed: notes.md#d6 and phase-03 task 1.1 |
 | G21 | Nit | zoom out | rollback didn't say what happens to the FastMCP cap | fixed: Rollout states it stays (kit 0.3.0 accepts the window) |
+
+## 2026-12-11 · approved · whole plan
+
+`gate approve` PASSed (no waiver). Owner approval recorded. All three phases (01, 02, 03) had
+`design_review: passed` from round 2, so approving the plan approves all three phases. Plan and
+phase `status` set to `approved`.
