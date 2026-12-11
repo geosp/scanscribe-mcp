@@ -17,6 +17,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
 from mcp_types import TextContent
 
+from .errors import ToolProblem
 from .jobs import Job, JobState
 from .models import JobReply
 
@@ -56,16 +57,20 @@ def tool_errors(tool: str) -> Iterator[_ToolCall]:
 
 
 def _error_result(tool: str, exc: BaseException) -> ToolResult:
-    """The error ``ToolResult`` for an exception: a coded envelope, or text only."""
-    if isinstance(exc, ValueError):
+    """The error ``ToolResult`` for an exception: a coded envelope, or text only.
+
+    Only a mapped ``ToolProblem`` (a caller-facing failure carrying a code) gets the envelope; a
+    raise cannot carry structured content, so it is *returned*. Anything else — a bare
+    ``ValueError`` an option slipped past, a pydantic ``ValidationError`` signalling the reply
+    model drifted — is a server fault: text-only, named by class alone, because its text or a
+    traceback fastmcp would log may hold a server path (R22, D4: unmapped failures keep the
+    text-only ``<tool> failed`` shape).
+    """
+    if isinstance(exc, ToolProblem):
         message = str(exc)
-        error: dict[str, Any] = {
-            "code": getattr(exc, "code", "invalid_arguments"),
-            "message": message,
-        }
-        details = getattr(exc, "details", None)
-        if details:
-            error["details"] = details
+        error: dict[str, Any] = {"code": exc.code, "message": message}
+        if exc.details:
+            error["details"] = exc.details
         return ToolResult(content=message, structured_content={"error": error}, is_error=True)
     if isinstance(exc, ToolError):
         # Matches a raised ToolError's wire shape: the flag and text, no code.

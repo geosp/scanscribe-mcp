@@ -75,6 +75,12 @@ class UploadLinkOpenError(ToolProblem):
     code = "upload_link_open"
 
 
+class OpenLinksExceededError(ToolProblem):
+    """The server already holds its limit of open upload links; wait for some to expire."""
+
+    code = "open_links_exceeded"
+
+
 class InvalidArgumentsError(ToolProblem):
     """A disallowed combination or out-of-range value."""
 

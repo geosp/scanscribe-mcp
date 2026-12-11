@@ -194,6 +194,17 @@ async def test_starting_an_empty_open_link_is_upload_link_open() -> None:
         )
 
 
+async def test_too_many_open_links_is_open_links_exceeded(tmp_path: Path) -> None:
+    async with http_server(tmp_path, upload_link_max_active=1) as s:
+        await err(s.mcp, "create_upload_link")
+        error = check(
+            await err(s.mcp, "create_upload_link"),
+            "open_links_exceeded",
+            "open upload links",
+        )
+        assert error["details"] == {"max_links": 1}
+
+
 # --- argument and engine checks ----------------------------------------------------------------
 
 
@@ -258,6 +269,27 @@ async def test_an_unmapped_failure_is_text_only_and_path_free(
         assert secret not in result.content[0].text
 
 
+async def test_an_unmapped_value_error_is_text_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D4: only the coded classes get the envelope; a bare ``ValueError`` stays text-only."""
+
+    async with inproc() as (service, client):
+
+        def boom(**_kwargs: Any) -> Any:
+            raise ValueError("a caller mistake, or a pydantic ValidationError in disguise")
+
+        ocr = service.ocr
+        assert ocr is not None
+        monkeypatch.setattr(ocr, "start_job", boom)
+        result = await err(
+            client, "start_ocr_job", input_path=str(make_pages(Path("/tmp/kilo/err_bare"), 1))
+        )
+        assert result.is_error
+        assert result.structured_content is None, (
+            "an unmapped ValueError must not get a code envelope"
+        )
+        assert result.content[0].text == "start_ocr_job failed (ValueError)"
+
+
 # --- raise vs return reach a client identically (task 02/3.2) ----------------------------------
 
 
@@ -297,6 +329,7 @@ def test_the_code_set_is_the_documented_one_and_unique() -> None:
         "local_paths_disabled",
         "upload_link_busy",
         "upload_link_open",
+        "open_links_exceeded",
         "invalid_arguments",
         "engine_option",
     }

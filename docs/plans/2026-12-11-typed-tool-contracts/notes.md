@@ -158,6 +158,7 @@ carries only caller-safe data (ids, limits), never paths (R22/D11).
 | `local_paths_disabled` | a path parameter (`input_path`, `output_path`) where the server forbids local paths |
 | `upload_link_busy` | files are still arriving through the link a job starts from |
 | `upload_link_open` | no file has arrived and the link still accepts uploads |
+| `open_links_exceeded` | the server already holds its limit of open upload links (`details: {max_links}`) — added in impl-review round 1 |
 | `invalid_arguments` | disallowed combinations and out-of-range page ranges (e.g. `output_path` + page range) |
 | `engine_option` | an option the server's engine rejects (e.g. `lang` on Docling) |
 

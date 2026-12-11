@@ -37,7 +37,7 @@ from python_multipart.multipart import parse_options_header
 from scanscribe import IMAGE_EXTENSIONS
 
 from .documents import ID_PATTERN, DocumentStore, PendingDocument, StoredDocument, safe_filename
-from .errors import ToolProblem
+from .errors import OpenLinksExceededError, ToolProblem
 
 GRANT_RETENTION_S = 24 * 3600
 FIELD_LIMIT = 64 * 1024
@@ -96,7 +96,10 @@ class UploadLinks:
     def create(self, max_files: int) -> tuple[str, Grant]:
         self._purge()
         if len(self._by_token) >= self.max_links:
-            raise ValueError("too many open upload links; wait for some to expire")
+            raise OpenLinksExceededError(
+                "too many open upload links; wait for some to expire",
+                details={"max_links": self.max_links},
+            )
         token = secrets.token_urlsafe(32)
         grant = Grant(uuid.uuid4().hex, self.clock() + self.ttl_s, max_files, self.max_bytes)
         self._by_token[_hash(token)] = grant

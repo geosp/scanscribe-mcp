@@ -424,6 +424,17 @@ async def _edge_payloads(tmp: Path) -> list[tuple[str, dict[str, Any]]]:
                 (await client.call_tool("get_ocr_result", {"job_id": j})).structured_content,
             )
         )
+    async with inproc(
+        document_factory=FakeDocumentEngineFactory(), engine="docling", max_inline_chars=800
+    ) as (_s, client):
+        j = await _job_id(client, input_path=str(make_pages(tmp / "djcut", 4)), format="json")
+        await client.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        add(
+            (
+                "get_ocr_result",
+                (await client.call_tool("get_ocr_result", {"job_id": j})).structured_content,
+            )
+        )
 
     # http: the upload-link pair, empty and filled, and the artifact result (with a download URL).
     async with http_server(tmp / "h") as s:
@@ -518,6 +529,23 @@ async def test_every_edge_reply_validates_against_its_advertised_schema(
     schemas = await _schemas(mode)
     for name, payload in await _edge_payloads(tmp_path):
         jsonschema.validate(payload, schemas[name])
+
+
+@pytest.mark.parametrize("mode", ["dynamic", "eager"])
+async def test_the_cut_json_reply_validates_with_text_and_next_page(
+    mode: str, tmp_path: Path
+) -> None:
+    """R2 scenario 2: a JSON job cut at the inline limit keeps text, next_first_page and schema."""
+    async with inproc(
+        document_factory=FakeDocumentEngineFactory(), engine="docling", max_inline_chars=800
+    ) as (_s, client):
+        j = await _job_id(client, input_path=str(make_pages(tmp_path / "cut", 4)), format="json")
+        await client.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        reply = (await client.call_tool("get_ocr_result", {"job_id": j})).structured_content
+    assert reply["inline"] and reply["text"] and reply["next_first_page"] is not None
+    assert reply["schema"] == "scanscribe://schemas/document-v1.json"
+    assert len(reply["text"]) > 0 and reply["next_first_page"] >= 2
+    jsonschema.validate(reply, (await _schemas(mode))["get_ocr_result"])
 
 
 @pytest.mark.parametrize("mode", ["dynamic", "eager"])
