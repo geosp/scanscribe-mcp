@@ -1,9 +1,9 @@
 ---
 phase: 3
 title: Programmatic example, docs, live check
-status: approved
-branch: null
-base: null
+status: in-progress
+branch: feat/18-typed-tool-contracts
+base: 61ccaed32dcb901f18e58a6671668b3c47060ed4
 delivers: [R4, R7]
 design_review: { status: passed, rounds: 2, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
@@ -22,7 +22,7 @@ engine check is recorded.
 
 ### 1. Example client
 
-- [ ] 1.1 Add `docs/demos/2026-12-11-typed-contract-client/check_client.py`, mirroring
+- [x] 1.1 Add `docs/demos/2026-12-11-typed-contract-client/check_client.py`, mirroring
   the in-house `docs/demos/*/check_client.py` pattern and generated-input style: the kit
   recipe (mode detection, exact-name search, schema fetch, direct/proxied call,
   `jsonschema` validation of non-error results only, branch on `isError` + `error.code`)
