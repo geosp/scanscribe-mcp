@@ -44,6 +44,7 @@ import jsonschema
 from fastmcp import Client
 from fastmcp.client.auth import BearerAuth
 from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
+from mcp.types import TextResourceContents
 
 SEARCH_TOOL_NAME = "search_tools"
 CALL_TOOL_NAME = "call_tool"
@@ -177,8 +178,10 @@ class Contract:
 def _recovered_job_id(details: dict[str, Any]) -> str | None:
     """The job id carried in an `output_validation_failed` payload, if any (D5's exact key)."""
     payload = details.get("structured_content")
-    if isinstance(payload, dict) and isinstance(payload.get("job_id"), str):
-        return payload["job_id"]
+    if isinstance(payload, dict):
+        job_id = payload.get("job_id")
+        if isinstance(job_id, str):
+            return job_id
     return None
 
 
@@ -228,6 +231,8 @@ async def drive_job(
     arguments: dict[str, Any] = {}
     if http is not None:
         link = await client.call("create_upload_link", {"max_files": max(10, len(files))})
+        # Upload to the advertised link URL (its path is the credential); only the download is
+        # re-anchored to the client origin. No bearer rides on either (the plain client sends none).
         posted = http.post(
             link["upload_url"],
             files=[("file", (f.name, f.read_bytes(), "image/png")) for f in files],
@@ -262,6 +267,8 @@ async def drive_job(
                 f"json result names schema {result.get('schema')!r}, not {SCHEMA_URI}"
             )
         (contents,) = await client.client.read_resource(SCHEMA_URI)
+        if not isinstance(contents, TextResourceContents):
+            raise ContractError("the document schema resource was not served as text")
         schema_text = contents.text
         validated = 0
         if result.get("text") is not None:
