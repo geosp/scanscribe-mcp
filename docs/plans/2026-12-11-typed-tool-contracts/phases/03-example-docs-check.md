@@ -1,12 +1,12 @@
 ---
 phase: 3
 title: Programmatic example, docs, live check
-status: impl-reviewed
+status: in-progress
 branch: feat/18-typed-tool-contracts
 base: 61ccaed32dcb901f18e58a6671668b3c47060ed4
 delivers: [R4, R7]
 design_review: { status: passed, rounds: 2, last: 2026-12-11 }
-impl_review: { status: passed, rounds: 2, last: 2026-12-11 }
+impl_review: { status: changes-requested, rounds: 3, last: 2026-12-11 }
 approved: 2026-12-11
 ---
 

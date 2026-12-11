@@ -270,3 +270,33 @@ reopened; none a Blocker or Major — Nits never lead to another round):
 
 Reviewer status: all three completed and passed; round limit (2) reached. No Blocker or Major open.
 `impl_review.status: passed` (rounds 2); phase `status: impl-reviewed`.
+
+## 2026-12-11 · impl-review · phase 03 · round 3 · changes-requested
+
+Reviewed revision `03c6006` (diff base `61ccaed`, frozen, tree clean). Reviewer: one independent,
+fresh-context reviewer ✅ (completed), briefed on all five concerns at once (contract fit, scope,
+failure/idempotency, AGENTS.md constraints, reuse/placement) rather than one lens. The run happened
+after round 2 had passed at the round limit. Raw report:
+`docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-03-r3-independent.md`. Delivered: R4,
+R7 (task 3.1 is still the owner-only live GPU check). Checks the reviewer ran: `ruff`/`format`/`mypy`
+clean; `test_demo_contract_client.py` + `test_docs.py` 48 passed; full suite 421 passed in dynamic
+and 421 in eager mode. The reviewer also ran `check_client.main()` against the fake-engine HTTP and
+stdio launchers (CLI paths that no test exercises).
+
+| ID | Sev | Concern | Finding | Resolution |
+| --- | --- | --- | --- | --- |
+| B1 | Blocker | R4 / 1.1 | `check_client.py:288-290` builds `StdioTransport(*command.split(), keep_alive=False)`, so `args`/`env` get strings and every stdio `--command`, including the default and the demo README's task-3.1 commands, fails at connect (reproduced against `tests.stdio_launcher`; `mypy --strict` flags line 290). No test calls `main()`/`_run()` and mypy covers only `scanscribe_mcp`, so CI is green and the demo README's "same code paths run in CI" is false | open |
+| M1 | Major | R4 / 3.1 | The demo README's eager stdio command runs the server at its dynamic default; client `--mode eager` then fails with `LookupError` (reproduced over HTTP). Exporting `MCP_TOOL_DISCOVERY` won't reach a stdio child: with `env=None` it inherits only HOME/LOGNAME/PATH/SHELL/TERM/USER | open |
+| M2 | Major | AGENTS.md / R4 | `_make_http` puts the `/mcp` bearer on the httpx client used for the server-supplied `upload_url` and download `url`; in CI the host differs (`localhost` vs `127.0.0.1`) so the token goes to the server-named host every run, and a `public_base_url` on another host would receive it. Contradicts the client docstring and `tool-contracts.md:192-193,318`. Overlaps round-1 n13 / round-2 n5 (accepted); the report brings the off-host-token evidence | open |
+| n1 | Nit | R4 | the Docling/json test skips `_assert_schema_is_load_bearing`; the helper omits `create_upload_link` | open |
+| n2 | Nit | R7 | `drive_job` passes having validated no document when `text` is null and there is no `url` | open |
+| n3 | Nit | 1.1 | contract checks via `assert` (`:222`, `:255`) vanish under `-O` and escape `_run`'s handlers | open |
+| n4 | Nit | reuse | `demo_probe`/`reconcile_probe_launcher` copy `validator_probe` and its launcher; the two stdio helpers in the test file differ only by module (overlaps round-1 n10, accepted) | open |
+| n5 | Nit | 2.1 | error-code "When" column is hand-typed and the page's JSON examples aren't validated by a test (overlaps round-1 n9, accepted) | open |
+| n6 | Nit | 1.1 | the stdio child environment whitelist is undocumented | open |
+| n7 | Nit | scope | `UploadedFile` → `ReplyModel` tightens `check_upload`'s public schema in phase 03 with no decision-log line | open |
+| n8 | Nit | 1.1 | `command.split()` instead of `shlex.split` | open |
+| n9 | Nit | R7 | `removeprefix(base)` branch is dead under the test setup (overlaps round-2 n5, accepted) | open |
+
+Reviewer status: completed. FAIL under gate rule 5 (Blocker open).
+`impl_review.status: changes-requested` (rounds 3); phase `status: in-progress`.
