@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: Typed replies and error codes
-status: impl-reviewed
+status: done
 branch: feat/18-typed-tool-contracts
 base: 48e9e2af48965614f65eca4efccfae39d727527c
 delivers: [R1, R2, R3, R5, R6, R8, R9]
