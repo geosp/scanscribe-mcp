@@ -7,14 +7,17 @@ compares the canonical payloads. The discovery, schema-validation and error-matr
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx
+import jsonschema
 import pytest
 from fastmcp import Client
 
@@ -27,8 +30,8 @@ from scanscribe_mcp.models import (
 )
 from scanscribe_mcp.uploads import IMAGES, PDF, ZIP
 
-from .contract_fixtures import RECORD_TMP, capture
-from .fakes import make_pages
+from .contract_fixtures import RECORD_TMP, capture, inproc
+from .fakes import FakeDocumentEngineFactory, FakeEngineFactory, make_pages
 from .http_helpers import CONTENT_TYPE, TOKEN, http_process, http_server, multipart, new_link, png
 from .http_helpers import send as upload_files
 from .service_helpers import stdio_client
@@ -252,3 +255,293 @@ async def test_a_proxied_call_equals_the_direct_call(transport: str, tmp_path: P
         assert len(started.content) == len(started_proxied.content)
         assert sorted(started.structured_content) == sorted(started_proxied.structured_content)
         assert sorted((started.meta or {}).keys()) == sorted((started_proxied.meta or {}).keys())
+
+
+# --- task 4.3: every edge reply validates against the advertised schema -----------------------
+
+
+async def _until(client: Client[Any], job_id: str, done: Any) -> dict[str, Any]:
+    for _ in range(3000):
+        status = (await client.call_tool("get_ocr_job", {"job_id": job_id})).structured_content
+        if done(status):
+            return status
+        await asyncio.sleep(0.01)
+    raise AssertionError("job never reached the wanted state")
+
+
+async def _job_id(client: Client[Any], **start: Any) -> str:
+    return (await client.call_tool("start_ocr_job", start)).structured_content["job_id"]
+
+
+async def _edge_payloads(tmp: Path) -> list[tuple[str, dict[str, Any]]]:
+    """One raw structured reply per reply shape, produced by the real tools on fake engines."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    add = out.append
+
+    gate = threading.Event()
+    big = FakeEngineFactory(lines_per_page=20)
+
+    # paddle stdio: every get_ocr_job state and every get_ocr_result branch.
+    async with inproc() as (_s, client):
+        folder = make_pages(tmp / "p", 2)
+        add(
+            (
+                "start_ocr_job",
+                (
+                    await client.call_tool("start_ocr_job", {"input_path": str(folder)})
+                ).structured_content,
+            )
+        )
+    async with inproc(FakeEngineFactory(hooks={1: lambda: gate.wait(5) and None})) as (_s, client):
+        job = await _job_id(client, input_path=str(make_pages(tmp / "run", 5)))
+        add(("get_ocr_job", await _until(client, job, lambda s: s["state"] == "running")))
+        gate.set()
+    qgate = threading.Event()
+    async with inproc(FakeEngineFactory(on_load=lambda: qgate.wait(5) and None)) as (_s, client):
+        await _job_id(client, input_path=str(make_pages(tmp / "b1", 1)))
+        q = await _job_id(client, input_path=str(make_pages(tmp / "b2", 1)))
+        add(("get_ocr_job", await _until(client, q, lambda s: s["state"] == "queued")))
+        qgate.set()
+    xgate = threading.Event()
+    async with inproc(
+        FakeEngineFactory(on_load=lambda: xgate.wait(5) and None), queue_timeout_s=0.01
+    ) as (_s, client):
+        await _job_id(client, input_path=str(make_pages(tmp / "x1", 1)))
+        x = await _job_id(client, input_path=str(make_pages(tmp / "x2", 1)))
+        await asyncio.sleep(0.05)
+        add(
+            (
+                "get_ocr_job",
+                (await client.call_tool("get_ocr_job", {"job_id": x})).structured_content,
+            )
+        )
+        xgate.set()
+    async with inproc() as (_s, client):
+        broken = make_pages(tmp / "fail", 1)
+        (broken / "p1.png").write_bytes(b"nope")
+        f = await _job_id(client, input_path=str(broken))
+        add(
+            (
+                "get_ocr_job",
+                (
+                    await client.call_tool("get_ocr_job", {"job_id": f, "wait_s": 30})
+                ).structured_content,
+            )
+        )
+        ok = await _job_id(client, input_path=str(make_pages(tmp / "s", 2)))
+        await client.call_tool("get_ocr_job", {"job_id": ok, "wait_s": 30})
+        add(
+            (
+                "get_ocr_job",
+                (await client.call_tool("get_ocr_job", {"job_id": ok})).structured_content,
+            )
+        )
+        add(
+            (
+                "cancel_ocr_job",
+                (await client.call_tool("cancel_ocr_job", {"job_id": ok})).structured_content,
+            )
+        )
+        add(
+            (
+                "get_ocr_result",
+                (await client.call_tool("get_ocr_result", {"job_id": ok})).structured_content,
+            )
+        )
+        add(
+            (
+                "get_ocr_result",
+                (
+                    await client.call_tool(
+                        "get_ocr_result", {"job_id": ok, "output_path": str(tmp / "w.txt")}
+                    )
+                ).structured_content,
+            )
+        )
+    async with inproc(big, max_inline_chars=2000) as (_s, client):
+        j = await _job_id(client, input_path=str(make_pages(tmp / "cut", 30)))
+        await client.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        add(
+            (
+                "get_ocr_result",
+                (
+                    await client.call_tool(
+                        "get_ocr_result", {"job_id": j, "first_page": 5, "last_page": 30}
+                    )
+                ).structured_content,
+            )
+        )
+        add(
+            (
+                "get_ocr_result",
+                (await client.call_tool("get_ocr_result", {"job_id": j})).structured_content,
+            )
+        )
+    async with inproc(FakeEngineFactory(lines_per_page=20), max_inline_chars=100) as (_s, client):
+        j = await _job_id(client, input_path=str(make_pages(tmp / "lp", 3)))
+        await client.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        add(
+            (
+                "get_ocr_result",
+                (
+                    await client.call_tool(
+                        "get_ocr_result", {"job_id": j, "first_page": 2, "last_page": 3}
+                    )
+                ).structured_content,
+            )
+        )
+
+    # docling stdio: flagged pages, a flagged result, and a JSON result with its schema field.
+    flags = lambda: FakeDocumentEngineFactory(truncated=frozenset({2}), unreadable=frozenset({3}))  # noqa: E731
+    async with inproc(document_factory=flags(), engine="docling") as (_s, client):
+        j = await _job_id(client, input_path=str(make_pages(tmp / "d", 4)))
+        await client.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        add(
+            (
+                "get_ocr_job",
+                (await client.call_tool("get_ocr_job", {"job_id": j})).structured_content,
+            )
+        )
+        add(
+            (
+                "get_ocr_result",
+                (await client.call_tool("get_ocr_result", {"job_id": j})).structured_content,
+            )
+        )
+    async with inproc(
+        document_factory=FakeDocumentEngineFactory(), engine="docling", max_inline_chars=200
+    ) as (_s, client):
+        j = await _job_id(client, input_path=str(make_pages(tmp / "dj", 4)), format="json")
+        await client.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        add(
+            (
+                "get_ocr_result",
+                (await client.call_tool("get_ocr_result", {"job_id": j})).structured_content,
+            )
+        )
+
+    # http: the upload-link pair, empty and filled, and the artifact result (with a download URL).
+    async with http_server(tmp / "h") as s:
+        add(
+            (
+                "create_upload_link",
+                (await s.mcp.call_tool("create_upload_link", {})).structured_content,
+            )
+        )
+        url, upload_id = await new_link(s, max_files=3)
+        add(
+            (
+                "check_upload",
+                (
+                    await s.mcp.call_tool("check_upload", {"upload_id": upload_id})
+                ).structured_content,
+            )
+        )
+        await upload_files(s, url, ("p2.png", png(2)), ("p1.png", png(1)))
+        add(
+            (
+                "check_upload",
+                (
+                    await s.mcp.call_tool("check_upload", {"upload_id": upload_id})
+                ).structured_content,
+            )
+        )
+        started = await s.mcp.call_tool("start_ocr_job", {"upload_id": upload_id})
+        add(("start_ocr_job", started.structured_content))
+        j = started.structured_content["job_id"]
+        await s.mcp.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        add(
+            (
+                "get_ocr_result",
+                (await s.mcp.call_tool("get_ocr_result", {"job_id": j})).structured_content,
+            )
+        )
+    async with http_server(
+        tmp / "hov", FakeEngineFactory(lines_per_page=20), max_inline_chars=2000
+    ) as s:
+        url, upload_id = await new_link(s)
+        await upload_files(s, url, *[(f"p{n}.png", png(n)) for n in range(1, 21)])
+        j = (await s.mcp.call_tool("start_ocr_job", {"upload_id": upload_id})).structured_content[
+            "job_id"
+        ]
+        await s.mcp.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        add(
+            (
+                "get_ocr_result",
+                (await s.mcp.call_tool("get_ocr_result", {"job_id": j})).structured_content,
+            )
+        )
+    async with http_server(
+        tmp / "hj", document_factory=FakeDocumentEngineFactory(), engine="docling"
+    ) as s:
+        url, upload_id = await new_link(s)
+        await upload_files(s, url, ("p1.png", png(1)), ("p2.png", png(2)))
+        j = (
+            await s.mcp.call_tool("start_ocr_job", {"upload_id": upload_id, "format": "json"})
+        ).structured_content["job_id"]
+        await s.mcp.call_tool("get_ocr_job", {"job_id": j, "wait_s": 30})
+        add(
+            (
+                "get_ocr_result",
+                (await s.mcp.call_tool("get_ocr_result", {"job_id": j})).structured_content,
+            )
+        )
+    return out
+
+
+async def _schemas(mode: str) -> dict[str, dict[str, Any]]:
+    """The advertised schema for each of the six tools, read the way the mode exposes it."""
+    async with stdio_client(tool_discovery=mode) as client:
+        if mode == "eager":
+            return {
+                t.name: t.output_schema for t in await client.list_tools() if t.name in SIX_TOOLS
+            }
+        schemas: dict[str, dict[str, Any]] = {}
+        for name in SIX_TOOLS:
+            hit = (await client.call_tool("search_tools", {"query": name})).structured_content[
+                "result"
+            ][0]
+            schemas[name] = hit["outputSchema"]
+        return schemas
+
+
+@pytest.mark.parametrize("mode", ["dynamic", "eager"])
+async def test_every_edge_reply_validates_against_its_advertised_schema(
+    mode: str, tmp_path: Path
+) -> None:
+    """Each real reply is a valid instance of the schema the server advertises for its tool."""
+    schemas = await _schemas(mode)
+    for name, payload in await _edge_payloads(tmp_path):
+        jsonschema.validate(payload, schemas[name])
+
+
+@pytest.mark.parametrize("mode", ["dynamic", "eager"])
+async def test_the_result_read_and_write_replies_honor_the_key_set_rule(
+    mode: str, tmp_path: Path
+) -> None:
+    """The write reply adds output_path/chars and drops the read reply's range and text keys."""
+    async with inproc() as (_s, client):
+        job = await _job_id(client, input_path=str(make_pages(tmp_path / "rw", 2)))
+        await client.call_tool("get_ocr_job", {"job_id": job, "wait_s": 30})
+        read = (await client.call_tool("get_ocr_result", {"job_id": job})).structured_content
+        write = (
+            await client.call_tool(
+                "get_ocr_result", {"job_id": job, "output_path": str(tmp_path / "o.txt")}
+            )
+        ).structured_content
+    schema = (await _schemas(mode))["get_ocr_result"]
+    jsonschema.validate(read, schema)
+    jsonschema.validate(write, schema)
+    assert {"output_path", "chars"} <= set(write) and "url" not in write and "inline" not in write
+    assert {"inline", "first_page", "last_page"} <= set(read) and "output_path" not in read
+
+
+@pytest.mark.parametrize("mode", ["dynamic", "eager"])
+async def test_a_stray_field_makes_a_reply_fail_its_schema(mode: str, tmp_path: Path) -> None:
+    """The advertised schema rejects an extra field, so the mutation check has teeth."""
+    schema = (await _schemas(mode))["get_ocr_result"]
+    good = await _edge_payloads(tmp_path)
+    read = next(payload for name, payload in good if name == "get_ocr_result" and "text" in payload)
+    jsonschema.validate(read, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**read, "not_a_field": 1}, schema)

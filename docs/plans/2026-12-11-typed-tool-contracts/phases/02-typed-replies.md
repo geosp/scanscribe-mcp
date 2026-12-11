@@ -69,7 +69,7 @@ transports, with fake engines.
   equals the eager `tools/list` entry including `outputSchema`; proxied result equals
   direct (`content`, `structuredContent`, `isError`, `_meta`) (R3). Verify: green on both
   transports.
-- [ ] 4.3 Schema validation tests: every edge fixture (empty page, flagged pages, JSON
+- [x] 4.3 Schema validation tests: every edge fixture (empty page, flagged pages, JSON
   job cut at the limit, over-limit range, artifact reply, write reply, `files: []`,
   failed and expired jobs) validated against the advertised schema with `jsonschema`,
   both engines, both modes; plus the `get_ocr_result` read/write key-set rule (R2's third
