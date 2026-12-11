@@ -12,7 +12,7 @@ Structured fields per tool (key presence exactly as the code produces it):
 
 | Tool | Always present | Conditional (set only when…) | Text blocks |
 | --- | --- | --- | --- |
-| `start_ocr_job` | `job_id`, `state`(queued), `input`, engine group — docling: `engine`, `format`, `dpi`; paddle: `lang`, `dpi`, `columns`; `message` | `page_images` (input is a folder, count known), `files` (took uploaded files) | summary |
+| `start_ocr_job` | `job_id`, `state`(queued), `input`, engine group — docling: `engine`, `format`, `dpi`; paddle: `lang`, `dpi`, `columns`; `message` | `page_images` (input is a folder or an image/zip upload, count known), `files` (took uploaded files) | summary |
 | `get_ocr_job` | as `start_ocr_job` minus `page_images`/`files` | `truncated_pages`+`unreadable_pages` (docling + succeeded), `step`(3-enum) while running, `page`, `total`, `page_seconds` (running with page), `device`, `error` (failed/expired), `queued_seconds` (queued), `run_seconds` (started) | summary |
 | `cancel_ocr_job` | as `get_ocr_job` + `cancel_requested` (bool) | same optionals | summary |
 | `get_ocr_result` (read) | `job_id`, `pages`, `first_page`, `last_page`, `next_first_page` (nullable, always present), `inline`, `text` (nullable, always present), `message` | `schema` (json jobs, the resource URI), flagged pages (docling succeeded), `chars` (whole-request), `document`+`url` (HTTP whole-text artifact) | summary; whole/range result also returns the raw OCR text as a second block |
@@ -20,17 +20,26 @@ Structured fields per tool (key presence exactly as the code produces it):
 | `create_upload_link` | `upload_url`, `upload_id`, `expires_in_s`, `max_files`, `max_bytes`, `message` | — | summary (link + curl usage) |
 | `check_upload` | `upload_id`, `files` (items `{id, filename, size}`; may be `[]`), `in_progress`, `remaining`, `expired`, `closed`, `message` | — | summary |
 
+`get_ocr_result`'s read and write replies are one tool with two success shapes: one
+shared model, all branch-specific fields optional, each description naming its branch
+(plan D3). Three tools build their structured dicts inline in `tool.py` today
+(`get_ocr_result`, `check_upload`, `create_upload_link`); phase 02 moves them onto the
+models (task 1.2).
+
 Errors today: `results.tool_errors` maps caller-facing `ValueError` to `ToolError(text)`
 and everything else to `<tool> failed (<Class>)` (R22: text never holds server paths);
-`check_upload` and `create_upload_link` also raise `ToolError` directly (wrong transport,
-unknown `upload_id`). All reach clients as `isError: true`, text-only.
+`check_upload`, `create_upload_link` and `get_ocr_result` (output_path + page-range
+combination) also raise `ToolError` directly. All reach clients as `isError: true`,
+text-only.
 
-Input `kind` values seen in `ocr_service.py`: `folder`, `file`, and the upload/plan kinds
-(pdf, zip) — phase 02 task 2.1 pins the final enumeration against the code.
-
-`input` kinds, states (`queued`, `running`, `succeeded`, `failed`, `cancelled`,
-`expired` — `JobState` StrEnum) and steps (`checking pages`, `loading engine`,
-`recognizing` — `Step` StrEnum) enumerate exactly today; reply models reuse them.
+Input `kind` values seen in `ocr_service.py` and `uploads.py`: `folder`, `file`, `pdf`,
+`zip`, `images` (`uploads.py:367`, reached through `_planned_input` for image uploads) —
+the phase-02 model pins this enumeration. States (`queued`, `running`, `succeeded`,
+`failed`, `cancelled`, `expired` — `JobState` StrEnum) and steps (`checking pages`,
+`loading engine`, `recognizing` — `Step` StrEnum) enumerate exactly today; reply models
+reuse them, and `get_ocr_job`'s string comparison `job.state == "succeeded"` becomes an
+enum comparison in task 1.2. The `engine` reply field is set only on Docling jobs, so it
+stays optional in the model.
 
 ## D1 · Kit v0.4.0 adoption evidence
 
@@ -47,6 +56,9 @@ Input `kind` values seen in `ocr_service.py`: `folder`, `file`, and the upload/p
   schema, so the pre-check proves the upgrade itself is behavior-neutral; (2) clear
   response caches filled under 0.3 — no-op here: no `cache.py` import, no middleware
   registered anywhere in `src/` (verified by grep).
+- The validator and 0.4 claims above were checked against the v0.4.0 tag, not an install
+  (the environment still runs 0.3.0). Phase-01 task 3.1 re-checks the validator's actual
+  behavior through this repo's own servers once the pin lands.
 
 ## D2 · Why explicit `output_schema=` instead of model returns
 
@@ -79,11 +91,31 @@ Verified in the installed FastMCP 4.2.4 source:
   always-present-nullable fields (`text`, `next_first_page`) declare
   `X | None` and are required. R6's parity test compares fixtures recorded before the
   change against after, both engines.
+- `get_ocr_result` returns one model with all branch-specific fields optional: the read
+  branch sets `first_page`/`last_page`/`next_first_page`/`inline`/`text` (plus the
+  conditionals), the write branch sets `output_path`/`pages`/`chars`; each field's
+  description names the branch that sets it, and R2 validates both shapes.
+- Builder order: construct the model with the data fields, derive the summary lines from
+  them (`job_summary`, `flagged_lines` take the model), then set `message` on the same
+  instance and serialize — text and structure can never disagree. `get_ocr_result`'s
+  raw-OCR second text block is passed to the serializer separately, exactly as `reply()`
+  does today.
 - `job_summary()` and `flagged_lines()` take the model instead of the dict, so prose and
   structured content come from one instance (issue: "derive text and structured
   representations from canonical data").
 
-## D4 · Error code list (initial; frozen in docs/tool-contracts.md)
+## D4 · Error code list and the typed-exception mechanism (initial; frozen in docs/tool-contracts.md)
+
+Mechanism: `ocr_service`, `jobs` and `uploads` today signal caller-facing failures as bare
+`ValueError`s that `tool_errors` collapses to text — distinct codes need distinguishable
+exceptions first. Branchable sites raise new `ValueError` subclasses (existing:
+`QueueFullError`, `UnknownJobError`; new: unknown upload/document, link busy/open,
+disallowed local path, wrong transport, option combination, engine-option mismatch,
+bad input spec), each carrying its code string; the service stays MCP-free (ADR-0004).
+The tool layer catches the mapped classes and *returns*
+`ToolResult(content=<same text>, structured_content={"error": {…}}, is_error=True)` —
+a raise cannot carry structured content — while unmapped exceptions keep the text-only
+raise. `details` carries only caller-safe data (ids, limits), never paths (R22/D11).
 
 | code | when |
 | --- | --- |
@@ -95,18 +127,22 @@ Verified in the installed FastMCP 4.2.4 source:
 | `upload_link_busy` / `upload_link_open` | files still arriving when a job starts |
 | `invalid_arguments` | disallowed combinations (e.g. `output_path` + page range) |
 | `engine_option` | an option the server's engine rejects (e.g. `lang` on Docling) |
-| `engine_unavailable` | engine fails to load / worker died |
 
-Mapping stays in `results.tool_errors` + explicit returns at today's raise sites;
-unmapped exceptions keep the text-only `<tool> failed (<Class>)` shape. `details`
-carries only caller-safe data (ids, limits), never paths (R22/D11 discipline).
+Not codes: engine load and worker deaths end the *job* (`state: failed`, error text on a
+successful `get_ocr_job` reply — `ocr_service.py` worker path), so clients branch there,
+not on a tool error. Unmapped exceptions keep the text-only `<tool> failed (<Class>)`
+shape.
 
 ## D5 · Test plan shape
 
 - `tests/test_contract.py`: fixture matrix {paddle, docling fake engines} × {stdio
-  in-process, stdio subprocess, HTTP process} × {eager, dynamic}; per tool: exact-name
-  search finds it first (kit ADR-0001), entry equals eager `tools/list` dict, call
-  (direct/proxied) result validated against the advertised schema with `jsonschema`.
+  in-process, stdio subprocess, HTTP process} × {eager, dynamic}; discovery is selected
+  through the harness's own config (`BaseServerConfig(tool_discovery=…)` for the
+  in-process cell, `--tool-discovery` for the subprocess cells) — never through the
+  environment, because `tests/conftest.py`'s `clean_env` deletes `MCP_*` variables before
+  each test, which would silently force dynamic. Per tool: exact-name search finds it
+  first (kit ADR-0001), entry equals eager `tools/list` dict, call (direct/proxied)
+  result validated against the advertised schema with `jsonschema`.
 - Edge fixtures: empty page (no lines / no blocks), unreadable+truncated pages, JSON job
   (schema URI, cut JSON reply with `next_first_page`), over-limit range, artifact
   present, write-to-file reply, expired job, cancelled job, failed job with engine error,
@@ -123,8 +159,12 @@ carries only caller-safe data (ids, limits), never paths (R22/D11 discipline).
 
 `docs/tool-contracts.md`: per-tool sections (purpose, input summary, full reply table,
 representative payload, engine differences), an Errors section (semantics + code table +
-no-blind-retry note for `output_validation_failed`), Document JSON section (envelope vs
-`scanscribe://schemas/document-v1.json`, inline vs artifact consumption), and Migration
-(0.3→0.4 kit behavior changes, additive wire changes, rollback expectations).
+no-blind-retry note for `output_validation_failed`, and the caveat that an error result
+here carries `structuredContent` beside `isError` where the MCP spec permits omitting it),
+a Document JSON section (envelope vs
+`scanscribe://schemas/document-v1.json`, inline vs artifact consumption paths), and
+Migration (0.3→0.4 kit behavior changes, additive wire changes, rollback expectations).
+Reply tables and payload schemas are generated from the models, with a `test_docs.py`
+extension failing if the page drifts from `model_json_schema()`.
 `README.md` and `docs/ARCHITECTURE.md` gain short pointers; `docs/decision-log.md`
 records the adopted decisions per repo rules.

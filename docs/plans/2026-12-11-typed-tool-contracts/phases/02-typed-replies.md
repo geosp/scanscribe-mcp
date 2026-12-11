@@ -5,7 +5,7 @@ status: draft
 branch: null
 base: null
 delivers: [R1, R2, R3, R5, R6, R8, R9]
-design_review: { status: none, rounds: 0, last: null }
+design_review: { status: changes-requested, rounds: 1, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
 approved: null
 ---
@@ -28,24 +28,31 @@ transports, with fake engines.
   replies, upload-link and upload-status replies; enums for `state`, `step`, `input`,
   `engine`; a field description everywhere (R1, D3). Verify: `mypy` clean;
   `model_json_schema()` of each model matches the audit's presence rules.
-- [ ] 1.2 Convert `results.py` builders (`job_fields`, `reply`, `job_summary`,
-  `flagged_pages` consumers) to typed construction with `exclude_unset` dumps, keeping
-  text derivation from the same instance; capture today's fixture replies before the
-  change and assert key-for-key parity after (R6). Verify: parity test green; existing
-  tool tests pass with their assertions kept.
+- [ ] 1.2 Convert all reply construction to typed models: `results.py` helpers (`job_fields`,
+  `reply`, `job_summary`, `flagged_pages` consumers) plus the three tools' inline structured
+  dicts (`get_ocr_result` read and write, `check_upload`, `create_upload_link`), with
+  builders setting exactly the keys the current code sets (`exclude_unset`) and prose
+  derived from the same instance; align `get_ocr_job`'s `state` string comparison to the
+  enum; capture today's fixture replies before the change and assert key-for-key parity
+  after (R6). Verify: parity test green; existing tool tests pass with their assertions
+  kept.
 
 ### 2. Declared contracts
 
 - [ ] 2.1 Declare `output_schema=<model>.model_json_schema()` on each of the six tools;
-  pin the final `input`-kind enumeration from the code (R1, D2). Verify: eager
-  `tools/list` and dynamic `search_tools` entries both carry the schema for all six.
+  pin the `input`-kind enumeration to the values in `ocr_service` and `uploads.py`
+  (`folder`, `file`, `pdf`, `zip`, `images`) (R1, D2). Verify: eager `tools/list` and
+  dynamic `search_tools` entries both carry the schema for all six; an `images`-upload
+  reply validates.
 
 ### 3. Error envelope
 
-- [ ] 3.1 Return the structured error envelope at today's branchable raise sites and map
-  service exceptions to the D4 codes (notes.md#d4); keep `isError: true`, keep text, keep
-  the no-paths rule (R5). Verify: each code's happy-path-of-the-error test asserts
-  `error.code` and equal text semantics.
+- [ ] 3.1 Give branchable service failures `ValueError` subclasses carrying stable codes
+  (service stays MCP-free), and convert the tool layer's mapped exceptions and direct
+  `ToolError` raises into *returned* `ToolResult(is_error=True)` with the envelope —
+  raises cannot carry structured content (notes.md#d4); keep `isError: true`, keep text,
+  keep the no-paths rule (R5). Verify: each code's test asserts `error.code` and equal
+  text semantics.
 - [ ] 3.2 Keep unmapped failures text-only through `tool_errors`, and prove a raised
   `ToolError` and a returned error result reach the client identically in structure
   (flag + code-or-absence) in both modes (R5). Verify: parity test.
@@ -53,8 +60,10 @@ transports, with fake engines.
 ### 4. Protocol contract tests
 
 - [ ] 4.1 `tests/test_contract.py` matrix harness: fake engines × transports (in-process,
-  stdio subprocess, HTTP process) × discovery modes (D5, R9). Verify: a lifecycle smoke
-  case runs in every cell.
+  stdio subprocess, HTTP process) × discovery modes, selected through harness config, not
+  the environment (D5, R9). Verify: a lifecycle smoke case runs in every cell, and the
+  whole existing suite passes in both modes with schemas live (the real strict-client
+  guard).
 - [ ] 4.2 Discovery parity tests: exact-name search ranks first; the `search_tools` entry
   equals the eager `tools/list` entry including `outputSchema`; proxied result equals
   direct (`content`, `structuredContent`, `isError`, `_meta`) (R3). Verify: green on both

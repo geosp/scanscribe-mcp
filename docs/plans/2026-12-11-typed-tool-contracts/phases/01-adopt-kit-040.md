@@ -5,7 +5,7 @@ status: draft
 branch: null
 base: null
 delivers: [R10]
-design_review: { status: none, rounds: 0, last: null }
+design_review: { status: changes-requested, rounds: 1, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
 approved: null
 ---
@@ -29,9 +29,11 @@ worked through with their outcome recorded — before any tool gains a schema.
 
 ### 2. Migration-guide checks
 
-- [ ] 2.1 Run the whole suite with `MCP_TOOL_DISCOVERY=eager` and with the dynamic
-  default (R10). Verify: both runs green; the eager run is the guide's pre-check proving
-  no plain success breaks a schema after the upgrade.
+- [ ] 2.1 Run the whole suite with discovery forced eager through the harness config
+  (`BaseServerConfig(tool_discovery="eager")` in-process; `--tool-discovery eager` for the
+  subprocess cells) and with the dynamic default (R10). Verify: both runs green; the eager
+  run proves the untyped 0.3→0.4 upgrade behavior-neutral. Never force it via the
+  environment — `tests/conftest.py` deletes `MCP_*` before each test (notes.md#d5).
 - [ ] 2.2 Confirm no response cache is in use and record it in the phase notes for
   `docs/tool-contracts.md` (D1, migration step 2). Verify: grep over `src/` shows no
   `mcp_service_kit.cache` import and no middleware registration; note added.

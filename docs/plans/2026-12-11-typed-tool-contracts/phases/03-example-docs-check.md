@@ -5,7 +5,7 @@ status: draft
 branch: null
 base: null
 delivers: [R4, R7]
-design_review: { status: none, rounds: 0, last: null }
+design_review: { status: changes-requested, rounds: 1, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
 approved: null
 ---
@@ -24,20 +24,24 @@ engine check is recorded.
 
 - [ ] 1.1 Add `docs/demos/2026-12-11-typed-contract-client/check_client.py`: the kit
   recipe (mode detection, exact-name search, schema fetch, direct/proxied call,
-  `jsonschema` validation, branch on `isError` + `error.code`) driving a whole OCR job;
-  runs against a live URL or stdio command, `--mode`/`--transport` flags (R4, D5).
-  Verify: passes against the in-process fake and the stdio subprocess fixture in CI.
+  `jsonschema` validation, branch on `isError` + `error.code`) driving a whole OCR job,
+  including reconciliation of an `output_validation_failed` from `error.details` with no
+  blind retry (R4, D5); runs against a live URL or stdio command, `--mode`/`--transport`
+  flags. Verify: passes against the in-process fake and the stdio subprocess fixture in
+  CI.
 
 ### 2. Docs
 
 - [ ] 2.1 Write `docs/tool-contracts.md` per D6: reply tables and payloads per tool, the
-  D4 code table with the no-blind-retry rule for `output_validation_failed`, the
-  document-JSON vs envelope section with the inline-text and artifact consumption paths
-  (R7), and migration notes for 0.3→0.4 plus rollback. Verify: `tests/test_docs.py`
-  green; every schema in the docs generated from the models, not hand-typed.
+  D4 code table with the no-blind-retry rule and the error-result `structuredContent`
+  interop caveat, the document-JSON vs envelope section with the inline-text and artifact
+  consumption paths (R7), and migration notes for 0.3→0.4 plus rollback. Verify:
+  `tests/test_docs.py` green, extended to regenerate the tables from
+  `model_json_schema()` and fail on drift; nothing hand-typed.
 - [ ] 2.2 Point README and `docs/ARCHITECTURE.md` at the contracts page; record the
   adopted decisions in `docs/decision-log.md` (kit pin, explicit-schema mechanism, error
-  codes). Verify: links resolve; docs test green.
+  codes), each marked with the release that ships it so a rollback can annotate it.
+  Verify: links resolve; docs test green.
 
 ### 3. Live verification
 
