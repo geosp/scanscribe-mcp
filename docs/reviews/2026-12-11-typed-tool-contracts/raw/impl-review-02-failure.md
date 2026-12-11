@@ -1,44 +1,138 @@
-# impl-review · phase 01 · round 2 · failure lens
+Review of phase 02 failure lens.
 
-- Reviewed revision: `a54c5b3`; diff base `14529a1`.
-- Coordinator note: reviewer sandbox denied `git`/`uv`/`pytest` and the installed kit source; static review. Verdict `passed` (one non-blocking Nit: `stdio_client` `initialize()` outside its `try`, a pre-existing pattern, not a new regression). Saved verbatim.
+Reviewed revision: `588fde2`; diff base `48e9e2a` (`git diff 48e9e2a..588fde2`).
+Lens: what happens when a unit stops partway and runs again (throw mid-way, process
+death, partly-applied write, leftover state under the same key, cancellation, overlap).
+Read-only; `git`/`Read`/`Grep`/`Glob` and one `uv run` for `ToolError.__mro__` only.
 
----
+## Scope of the diff against this lens
 
-Reviewed revision `a54c5b3`; diff base `14529a1`. Static review only: `git`, `uv` and `pytest` are denied in this sandbox, so I did **not** execute the suite — all conclusions are from reading the files directly. I could also not open the installed `mcp_service_kit` package (not present in the sandbox; `bash` denied), so the kit's `OutputValidationMiddleware` internals are reasoned about only from the probe and the suite structure.
+The diff adds `errors.py` (typed `ValueError` subclasses), `models.py` (reply models),
+routes every tool's reply construction through the models, and **rewrites the failure
+path**: `results.tool_errors` stops re-raising and instead *captures* the exception, and
+`finish()` returns an error `ToolResult`. It also swaps every caller-facing
+`ValueError(...)` for its coded subclass.
 
-## spawn → teardown
+Crucially, the durable-state machine is **untouched**: the worker loop and result save
+(`ocr_service.py:_run`/`_save_result`/`_process`), the in-memory `JobTable` queue and
+its locking (`jobs.py`), the atomic document store write (`documents.py`), and the upload
+grant lifecycle (`uploads.py`) get only exception-type substitutions, no ordering change.
+So the failure properties of those units are the same as before this diff; I traced them
+to confirm the diff does not *newly* expose one, and they are clean. The findings below
+are about the new reply/error mechanism.
 
-- **`tests/stdio_launcher.py` child (StdioSession)** — `test_stdio.py:22-110`. Spawn: `Popen` at :29 with `env=discovery.subprocess_env()` (:28), two `daemon=True` reader threads (:42-48). Teardown in `close()` (:98-110): `stdin.close()` → `wait(timeout=15)` in a `try`; on the timeout path the `finally` kills (`:104`) **and then `wait(10)`s** (`:106`); after the try/finally both readers are `join(timeout=15)`-ed with an `is_alive()` guard (:108-110). Every caller wraps the body in `try/finally: session.close()` (`test_stdio.py:141-144`, `test_discovery_switch.py:62-67, 99-107`), so a mid-run `assert` still reaches `close()`; the child is killed+reaped and the pipes hit EOF so the daemon readers finish. No orphan/zombie/leaked reader on either the normal or the throwing path.
-- **`tests/http_launcher.py` child (http_process)** — `http_helpers.py:178-220`. Spawn `Popen` at :197, `env=discovery.subprocess_env()` + deliberate child config at :187-196. Teardown `finally` (:217-220): `if poll() is None: kill()` then `wait(10)`. The startup-failure path raises `AssertionError` at :214 from *inside* the `try`, so the same `finally` reaps the hung/dead child. Used with `with … as` (`test_discovery_switch.py:73, 111`), so a body exception propagates as `GeneratorExit` and still runs `finally`. No orphan.
-- **`tests/validator_probe_launcher.py` child (stdio)** — `test_validator_probe.py:36-47`. `StdioTransport(..., keep_alive=False)` (:44) so `Client.__aexit__` terminates the child; env via `discovery.subprocess_env()` (:42). If `__aenter__` itself fails to connect, `__aexit__` is not invoked by `async with`, and termination then depends on fastmcp's transport cleanup — I could not verify that internal path statically; the `ProbeService` carries no worker so there is no thread leak either way. Not a regression from this diff.
-- **In-process stdio (service_helpers.stdio_client)** — `service_helpers.py:94-113`. `service.initialize()` at :108 is the *acquire*; the `try` begins on the very next line (:109) and encloses `create_mcp_app()` + `Client.__aenter__` + `yield`, with `finally: service.cleanup()` (:113). So a throwing `create_mcp_app()` **or** connect **or** a mid-test assert in the caller all run `cleanup()` → worker stopped. A caller exception is re-thrown into the generator's `yield` and propagates through the `finally`. Correct on both failure modes the brief asked about.
-- **In-process HTTP (http_helpers.http_server)** — `http_helpers.py:70-93`. `create_asgi_app()`/`_mcp_app` assert precede the `try`, but the worker is owned by `lifespan_context` entered *inside* the `try` (:87), so cleanup isn't needed before that; `finally: service.cleanup()` (:93) is guarded (`service.py:131-134` `if self.ocr is not None`). Mid-way enter failures unwind the already-entered lifespan and still hit `finally`. No leaked lifespan.
-- **`test_kit_adoption.py`** — `test_kit_adoption.py:24-26`: builds a server and calls `create_middleware()` only; `initialize()`/`run()` never called, so no worker is started and none needs reaping. No lifecycle surface.
-- **`test_job_inputs.py` / `instructions.detailed_text`** — runs tools through `http_server`; teardown is `http_server`'s `finally`. `detailed_text` (`instructions.py:17-24`) only reads `client.instructions` (eager) or calls a tool (dynamic); no resource of its own. No lifecycle surface.
+## Long-running units and their awaits / side effects (traced)
 
-## round-1 fix verification
+- **`start_ocr_job`** (`features/start_ocr_job/tool.py:75-107`): body now entirely inside
+  `tool_errors`. Inside `ocr.start_job` (`ocr_service.py:351-431`) the side effects in
+  order are: option/path checks (pure, raise *before* any state → `jobs.py`/`ocr_service`
+  raises; nothing persisted) → `new_job_id()` → input resolution
+  (`_local_input`/`_upload_input`/`_document_input`; read-only, may raise `UnknownUpload`/
+  `InputRefused`/`InvalidArguments`, link stays open) → `with self._admission: if _stuck
+  raise; job = table.submit(...)` — **first persisted state, the job is queued**
+  (`jobs.py:137-153`) → on success `grant.snapshot = ...; uploads.close(grant)`
+  (`ocr_service.py:404-407`) → return → the tool then builds `job_reply(...)` and
+  `reply(...)`. Failure before submit → error, no state. Failure *after* submit → see N1.
+- **`get_ocr_job`** (`features/get_ocr_job/tool.py:40-55`): poll loop with `await
+  asyncio.sleep` now inside `tool_errors`; read-only (`table.get`), no side effect. A
+  cancellation raises `CancelledError` (BaseException) at the `await`; `tool_errors`'s
+  `except Exception` (results.py:52) does not catch it, so it propagates past `finish` and
+  no error result is fabricated — correct. `get_job` raising mid-wait (job expired) maps
+  to `unknown_job` now (was a text-only `ToolError`) — a better, parity-conserving result.
+- **`check_upload`** (`features/check_upload/tool.py:40-90`): poll loop with `await`
+  inside `tool_errors`; read-only on the grant/store, no persisted state. Same cancellation
+  passthrough as above. No partial-write surface.
+- **`get_ocr_result` (write branch)** (`features/get_ocr_result/tool.py:67-89`): `write_result`
+  does the only side effect: `write_replacing` (ocr_service.py:1111-1121) writes a uniquely
+  named temp file then `os.replace` — atomic; a process death between temp-write and rename
+  leaves an orphan `.name.<hex>.tmp` that no later run touches (a fresh random temp name
+  each call, `secrets.token_hex(4)`), and a retry renames cleanly over the target. After the
+  rename the tool re-reads `page_blocks`/`get_job` to build the reply; a throw there surfaces
+  as an error although the file is already written — but a retry rewrites idempotently, so
+  resume is safe. No coded error in this branch reports a partial state, and none should.
+- **`cancel_ocr_job`** (`features/cancel_ocr_job/tool.py:30-54`): `table.cancel` is the only
+  side effect (`jobs.py:161-177`), and it is idempotent under overlap/retry (a re-cancel of
+  an already-`cancelled`/`running` job returns `changed=False`). Reply construction after it
+  cannot leave a half-cancelled job. Unchanged semantics.
+- **`create_upload_link`** (`features/create_upload_link/tool.py:37-70`): `uploads.create()`
+  mints a fresh token+grant (new state, unique `upload_id`). A throw after it returns a
+  grant but no reply → orphan grant until TTL; every retry mints a *new* link (no key
+  collision), so resume is safe — see N4.
 
-- **F2 / N8 (StdioSession reaps the killed child)** — **fixed, not regressed.** `test_stdio.py:102-106` now does `wait(15)` in `try`, then on the timeout path `kill()` + `wait(10)` in `finally`, matching `http_helpers.py:218-220`. No new failure mode: `wait(10)` after `kill()` strictly reduces orphan risk; readers are `daemon=True` and joined after.
-- **F12/F4 / N4 (shared `subprocess_env()`)** — **fixed.** `discovery.subprocess_env()` at `discovery.py:28-32` is used at every MCP-server spawn site: `http_helpers.py:187`, `test_stdio.py:28`, `test_validator_probe.py:42`. None of these hand-rolls the strip. The other `subprocess.run` sites are not MCP servers and are out of this diff: `test_docker_files.py:43-53` hand-rolls its own strip with a **superset** `("SCANSCRIBE_MCP_","MCP_","HF_")` for a static `docker compose config` render (not a leak); `test_http_curl.py:28` (curl) and `test_ci_gate.py:93` spawn no server/config env.
-- **N5 (launchers use `parse_mode`)** — **fixed.** `stdio_launcher.py:29` and `http_launcher.py:33` both assign `config.server.tool_discovery = discovery.parse_mode(sys.argv)`; `parse_mode` (`discovery.py:35-46`) lowercases and rejects anything but `dynamic`/`eager` with `SystemExit`, so a mixed-case value can no longer be read as a silent eager. (`validator_probe_launcher.py:20-21` still hand-parses — round-1 accepted, the probe feeds only lowercase `MODES=["eager","dynamic"]`; not re-raised, and it is a pure read used as `transport="stdio"`, no new failure mode.)
-
-## leak / cross-run / eager-neutrality
-
-- **Ambient env cannot flip discovery mode.** The mode reaches the suite only via the pytest CLI option (`conftest.py:18-27`) → `discovery.mode` (a plain module attr), never the environment. `conftest.py:30-35` (autouse) deletes every `MCP_*`/`SCANSCRIBE_MCP_*` from the pytest process before each test; `subprocess_env()` strips them again for children; and the launchers set `config.server.tool_discovery` **explicitly from argv after** `AppConfig()` is built (`stdio_launcher.py:27-29`, `http_launcher.py:31-33`), overriding any env-sourced value. `http_process` re-adds `MCP_HOST/MCP_PORT/SCANSCRIBE_MCP_*` as child *transport* config only (`http_helpers.py:188-196`) — never a discovery-mode variable — so the re-added env cannot flip the mode either.
-- **A plain later `pytest` cannot inherit a prior mode.** `discovery.mode` is process-local, assigned once in `pytest_configure` from an option defaulting to `dynamic` (`conftest.py:18-27`); nothing persists it, and no test mutates it (the only assignment repo-wide is `conftest.py:27`; every other reference is a read/compare — `instructions.py:19,31`, `test_discovery_switch.py:85,93,104,115`, `test_job_inputs.py:49`). No cross-run or cross-test leakage.
-- **Ambient cases exercise the switch (no false green).** `test_discovery_switch.py:97-116`: `StdioSession()` appends `--tool-discovery discovery.mode` (:26-27) and `http_process()` does the same (:185-186); each ambient test asserts the catalog against the *same* `discovery.mode` used to build. If the conftest→global→harness/launcher wiring broke and a harness always ran dynamic, an eager-global run's ambient assertion (expecting eager) would fail — it surfaces, it is not a silent pass.
-- **Eager-path behavior-neutrality (R10).** `grep` over `src/` finds **no** `output_schema` on any production tool (e.g. `features/start_ocr_job/tool.py:34` registers with a description only), so on the eager path there is no advertised schema for `OutputValidationMiddleware` to enforce. `validator_probe.py` proves the *only* rejection path is a tool that advertises an `outputSchema` and violates it (:46-48 → coded error); with zero schemas the middleware has nothing to check, so untyped results pass through. This is additionally covered empirically: `test_tools.py`, `test_upload_tools.py` and `test_job_inputs.py` drive every real tool and assert on success `structured_content` in both modes, so a spurious eager rejection would turn R10's eager run red. Caveat: I could not open the kit's middleware source to confirm the "validate only when a schema is advertised" rule directly, and could not run the eager suite — verified by test design + probe, not execution.
+Reused-helper behavior relied on, with citations:
+- `JobTable.submit` raises `QueueFullError` **before** mutating `_jobs`/`_queue`
+  (`jobs.py:142-152`), so a `queue_full`/`service_stuck` (admission lock + `_stuck` check
+  held in `ocr_service.py:400-403`) never leaves a half-queued job.
+- `JobTable.finish` returns False and changes nothing once a job has left `running`
+  (`jobs.py:234-247`); the worker deletes an orphan result document when it loses that race
+  (`ocr_service.py:779-803`) — pre-existing, untouched.
+- `DocumentStore.save` writes a hidden `.upload.part` and `os.replace`s on commit, aborting
+  on any `BaseException` (`documents.py:124-133`, `PendingDocument.commit` `documents.py:97-104`),
+  and `get`/`purge` ignore `.`-prefixed part files (`documents.py:151-154`, `173-187`) — so a
+  partly-applied upload or a death mid-save leaves an invisible folder that retention reaps.
+- `fastmcp` `ToolError.__mro__` is `ToolError → FastMCPError → Exception` (verified live), **not**
+  a `ValueError`, so the mapper's branch order in `results.py:62-77` (ValueError first,
+  ToolError second) is correct: a raised `ToolError` is not mis-tagged `invalid_arguments`.
 
 ## Findings
 
-- **Nit** — `tests/service_helpers.py:108`. `stdio_client` calls `service.initialize()` (the worker-owning acquire) on the line *before* the `try`, so a throwing `initialize()` — or the pre-existing partial-start shape in `OcrService.start()` — would skip the `finally: service.cleanup()` and leak a worker thread. No current caller can trigger it (`test_upload_tools.py:89` and `test_discovery_switch.py:82,90` use a default stdio/fake config whose `initialize()` cannot throw after `start()`), and it mirrors the accepted `running_service` `start()`-outside-`try` pattern, so it is not a new failure introduced by this round. How to expose: make `OcrService.start()` spawn a thread then raise, and assert `stdio_client` still leaves no live worker — would show the gap. Not blocking.
+No Blocker and no Major under the failure lens: the diff does not introduce a wrong-result,
+corruption, duplicate, path-leak or stuck-state outcome on the throw / death / partial-write /
+leftover-key / cancellation / overlap scenarios. Several latent or unchanged windows are below
+as Nits for the engineer to accept or contest.
 
-No Blocker and no Major findings under the failure lens.
+### Nits (one line each: location — what — why)
 
-## Non-findings (verified, acceptable)
+- **N1** — `features/start_ocr_job/tool.py:75` + `ocr_service.py:400-407`, R4 / plan Risk
+  "start_ocr_job retried after a failure could duplicate a job": if the job is queued and the
+  upload link closed but the *typed reply build* then throws, the new mapper returns an error
+  **without a `job_id`** (`_error_result` adds `details` only when `exc.details` is set,
+  `results.py:69-72`; a pydantic/programming throw carries none), so a client cannot reconcile
+  per R4 and a blind retry reuses `grant.snapshot` (`ocr_service.py:404`) to start a duplicate
+  job — acceptable/unverifiable today because every *coded* start error is raised before submit
+  and the parity fixtures show `job_reply` accepts every value the code produces, so the throw
+  is a should-never-happen; test to expose: monkeypatch a model field to reject a produced value
+  after `submit` succeeds and assert the error's `details` carries the job id.
+- **N2** — `results.py:84` `finish`: `assert call.result is not None` runs *outside* the guard,
+  so a future tool body that completes the `with` without assigning `call.result` raises an
+  unguarded `AssertionError` (an unstructured 500-style error, not a coded one) — unreachable for
+  all six current tools (each assigns `call.result` as its last statement, or returns per-branch)
+  — Nit as a maintenance trap; test: a stub tool that exits the `with` with `call.result` unset.
+- **N3** — `results.py:62` `isinstance(exc, ValueError)` catches Pydantic `ValidationError` (a
+  subclass), so a server-side model/programming fault during reply construction surfaces to the
+  client as a coded `invalid_arguments` (blaming the caller) rather than a server fault — currently
+  unreachable (no builder ever passes an out-of-domain value, and `extra="forbid"` never fires
+  because every key `job_fields`/builders produce is a declared field) — Nit.
+- **N4** — `features/create_upload_link/tool.py:42` `uploads.create()` mints a grant before the
+  reply is built; a later throw (now *returned* as an error rather than crashing) leaves an orphan
+  grant until TTL — but each retry gets a fresh `upload_id` so there is no same-key leftover and
+  no duplicated work — unchanged side effect from before the diff, Nit.
+- **N5** — `features/check_upload/tool.py:48` / `get_ocr_job/tool.py:43`: the `await asyncio.sleep`
+  wait now sits inside the broad `except Exception`; cancellation is correctly *not* swallowed
+  (`CancelledError` is `BaseException`) and `finish` is never reached, but no test drives a cancel
+  mid-`wait_s` to pin that contract — coverage Nit; test: cancel the `call_tool` task during a
+  `wait_s` poll and assert `CancelledError` propagates with no error result emitted.
 
-Round-1 N10 items remain accepted and were not re-opened: `StdioSession.__init__` orphan window on an `assert`/`Thread.start` throw between `Popen` and the caller's `try` (`test_stdio.py:41-48`, near-unreachable), `create_asgi_app` mid-way-cleanup guarded by `if self.ocr is not None` (`http_helpers.py:83-93` / `service.py:131-134`), `free_port()` TOCTOU (`http_helpers.py:171-175`, pre-existing), and `validator_probe_launcher.py:20-21` hand-parsing `--tool-discovery` (valid lowercase literals only). None of the round-1 fixes (F2/N8, N4, N5) introduced a new failure mode. `test_docker_files.py:43-53` hand-rolls a superset env strip but renders a static compose config, not an MCP server, so it is out of the harness-switch scope.
+### Non-findings verified (acceptable, not attributable to this diff)
 
-VERDICT: passed
-Reviewer status: fresh-context failure-lens review, round 2, static (git/pytest/uv denied; kit source not inspectable) — no findings above Nit on revision `a54c5b3`.
+- Process death between `_save_result` (`ocr_service.py:805-837`) and `table.finish`
+  (`ocr_service.py:779`) leaves an orphan stored result document; it is unreferenced by any job
+  after a restart (jobs are in-memory only — no stored-state machine, per plan Rollout) and is
+  deleted by `purge` after `RETENTION_DAYS` (`ocr_service.py:855-876`, `documents.py:173-187`).
+  `ocr_service.py`/`jobs.py`/`documents.py` are not changed by this diff, so this is not a
+  finding against the review.
+- `job_id`/`upload_id`/document ids are `uuid4().hex` everywhere (`jobs.py:112-113`,
+  `uploads.py:101`, `documents.py:137`), so a previous run can never leave state under the same
+  key; overlap is serialised by `JobTable._lock` and the `_admission` lock (`jobs.py:131`,
+  `ocr_service.py:317,400`). Unchanged.
+- The mapper's `details` is built only from `exc.details`, which every `ToolProblem` sets to ids
+  or limits (`errors.py`, `jobs.py:146,293`) — no server path; the unmapped branch stays text-only
+  and path-free, pinned by `tests/test_errors.py:237-258`. R8/R22 boundaries are unchanged
+  (auth/hidden/upload-path rules untouched).
+- `reply()` dumps `mode="json", exclude_unset=True, by_alias=True` (`results.py:178`), so
+  always-assigned nullable fields (`text`, `next_first_page`, `first_page`/`last_page`) stay
+  present-null and branch-specific fields stay absent, reproducing the audited key sets (captured
+  pre-change in `tests/fixtures/replies.json`); `expires_in_s` is a `float` already (`ttl_s`,
+  `uploads.py:84`, fixture `600.0`), so no int→float wire drift.
+
+VERDICT: PASS
