@@ -33,7 +33,7 @@ engine check is recorded.
 
 ### 2. Docs
 
-- [ ] 2.1 Write `docs/tool-contracts.md` per D6: reply tables and payloads per tool, the
+- [x] 2.1 Write `docs/tool-contracts.md` per D6: reply tables and payloads per tool, the
   D4 code table with the no-blind-retry rule and the error-result `structuredContent`
   interop caveat, the document-JSON vs envelope section with the inline-text and artifact
   consumption paths (R7), and migration notes for 0.3→0.4 plus rollback. Verify:
