@@ -299,7 +299,32 @@ stdio launchers (CLI paths that no test exercises).
 | n9 | Nit | R7 | `removeprefix(base)` branch is dead under the test setup (overlaps round-2 n5, accepted) | fixed: `c4c8267` — the download is built from the artifact URL's path against the client's own origin, so the branch is real and runs in CI (the artifact is fetched and validated in the json HTTP test) |
 
 Fixes landed in `c4c8267` (client + tests) and `d428edd` (README + decision log); full suite 427
-green in both modes. A round-4 confirmation review of the B1/M1/M2 fixes follows.
+green in both modes.
 
-Reviewer status: completed. FAIL under gate rule 5 (Blocker open).
-`impl_review.status: changes-requested` (rounds 3); phase `status: in-progress`.
+Reviewer status (round 3): completed; B1 was a Blocker, so the phase could not pass on this round and
+was reopened to `in-progress` pending a fix + confirmation round.
+
+## 2026-12-11 · impl-review · phase 03 · round 4 · passed (confirm)
+
+Confirmation of the round-3 fixes. Reviewer: one independent, fresh-context reviewer ✅ against diff
+`61ccaed..1ab17eb` (fixes `c4c8267`, `d428edd`). Raw report
+`docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-03-r4-confirm.md`. Verdict: 0 Blocker,
+0 Major — **approved**. All three round-3 defects confirmed genuine fixes, not false greens:
+
+| ID | Confirmed | Evidence |
+| --- | --- | --- |
+| B1 | fixed, non-vacuous | transport is now `StdioTransport(shlex.split(command)[0], …[1:], env=…)`; `main()` is CI-covered; the reviewer rebuilt the broken transport in a /tmp copy and `test_the_cli_runs_a_whole_job_over_stdio` fails with the original `TypeError`, so the assertion is load-bearing; the real stdio command exits 0 |
+| M1 | fixed | `_run` detects the server's real mode and exits 1 with a clear message on a client/server `--mode` mismatch (pinned by the mismatch test); README stdio commands set `--tool-discovery` in the `--command`; env reaches the child |
+| M2 | fixed | `_make_http` is a plain client with no `Authorization` (pinned by a dedicated test); artifact fetched by URL path against the client origin; client docstring and `tool-contracts.md:192,318` match the code |
+
+Residual Nits from the confirmation (neither a Blocker/Major, so no further round): **R2** (comment the
+deliberate upload-vs-download asymmetry) fixed in `7e60ac6`; **R1** (round-3's "put the demo under the
+repo `mypy`" sub-item) **accepted** — the demo stays out of the package mypy target by project policy
+and switching the config from `packages` to `files` was judged to risk the package's static-coverage
+set, so the real guard for B1 remains the CI tests (confirmed load-bearing); the two `--strict` type
+errors were still removed (`_recovered_job_id` narrowing, `TextResourceContents` isinstance) in
+`7e60ac6`. n4/n5 stay accepted (unchanged, re-raises of round-1 n9/n10).
+
+Reviewer status (round 4): passed — 0 Blocker/Major, the reviewer that ran completed; suite 427 green
+both modes, `ruff`/`format`/`mypy`/`sync_agents` clean.
+`impl_review.status: passed` (rounds 4); phase `status: impl-reviewed`.
