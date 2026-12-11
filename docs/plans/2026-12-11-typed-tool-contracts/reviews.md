@@ -237,3 +237,36 @@ scenarios; only unticked task is owner-only 3.1.
 
 Reviewer status: all three completed. `impl_review.status: changes-requested` (M1 open; Nits open
 pending fix/contest decisions).
+
+## 2026-12-11 · impl-review · phase 03 · round 2 · passed
+
+Reviewed revision `6330e93` (diff base `61ccaed`, frozen, tree clean; the round-1 fixes are
+`44d47c5` and the resolutions `6330e93`). Reviewers: contract ✅ (passed) · failure ✅ (passed) ·
+scope ✅ (passed). Policy: `impl.later_rounds` = every lens, so all three ran again; all three had
+completed round 1 (contract/scope/failure all carried the open M1). Raw reports in
+`docs/reviews/2026-12-11-typed-tool-contracts/raw/impl-review-03-r2-{contract,failure,scope}.md`.
+Delivered: R4, R7 (task 3.1 remains the owner-only live GPU check).
+
+Round-1 **M1 confirmed genuinely and non-vacuously fixed** by all three lenses: the new HTTP whole-job
+and Docling `format=json` inline+artifact tests run a real server subprocess in both discovery modes on
+fake engines, the bearer/upload-route combination and `read_resource(SCHEMA_URI)` +
+`_validate_document` against the served `document-v1.json` are CI-reached, and reviewers verified by
+running the tests plus out-of-tree probes that both halves execute and fail loudly on drift (not
+vacuous green). Round-1 n1–n8, n11, n12 verified fixed; n9/n10/n13 stayed accepted (no new evidence).
+Coordinator ran the full suite green both modes (421 each) and `ruff`/`format`/`mypy`/`sync_agents`
+clean; reviewers ran their own subsets (their bash allowed `git`/`pytest`).
+
+Findings merged across the three lenses (duplicate raises collapsed; already-decided items not
+reopened; none a Blocker or Major — Nits never lead to another round):
+
+| ID | Sev | Lens(es) | Concern | Finding | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| n1 | Nit | contract | R7 / M1 | `drive_job` guards the inline check behind `result.get("text") is not None` and the artifact check behind `result.get("url")`, but the Docling-JSON test asserts only `result["schema"] == SCHEMA_URI` — a later regression that clears `text` or `url` on a json HTTP reply would silently skip that validation half while the test stays green, re-opening M1 | fixed: `673b448` — the test now asserts `result.get("text") is not None` and `result.get("url")` are present (parallel to the Paddle HTTP twin's line 129), so the branches cannot be silently skipped |
+| n2 | Nit | scope | R4 / sc1 | R4's "failures surface from `isError` and the code" clause is pinned over in-process and stdio (`unknown_job`) but not over HTTP — the two new HTTP tests drive only happy paths | fixed: `673b448` — the HTTP whole-job test now drives a `pytest.raises(cc.ContractError)` on `get_ocr_job` with a bogus id and asserts `code == "unknown_job"` (the failure mapper is transport-agnostic, so this completes the "either transport" claim) |
+| n3 | Nit | contract | D5 | `tests/http_docling_launcher.py` duplicates the `AppConfig()`→transport/discovery/run boilerplate of `tests/http_launcher.py`, diverging only by engine + injected factory | accepted: the paddle launcher also carries the `--hang-on-page` watchdog hook, so keeping the two files unambiguous for the R28 tests is safer than folding them; ~6 config-wiring lines with no behavior at risk, and both already share `discovery.parse_mode`/`http_process` |
+| n4 | Nit | contract | 1.1 | `start_job` re-extracts `error`/`code`/`details` to decide whether to reconcile, then `_raise_call` re-derives the same three on the non-reconcile path | accepted: idempotent and confined to the demo; a one-time extract reused for both the branch and the raise is optional cleanup |
+| n5 | Nit | failure | R7 | `removeprefix(base)` on the artifact URL is a no-op in CI (client reaches `127.0.0.1`, store advertises `localhost`), so the intended "download from the client's own origin" relative-path branch is untested; a PUBLIC_BASE_URL the client can't reach would send the GET to an unreachable host | accepted: correct in every case the matrix covers (match and localhost-alias); the break case is a server-advertised-host problem outside this diff, and the failure is loud (`raise_for_status`/`json.loads`), never silent |
+| n6 | Nit | failure | 1.1 | the example CLI (`_make_http`/`_run`) never closes its `httpx` client on any exit path; the tests close it manually | accepted: a one-shot CLI process reclaims the pool at teardown with no durable effect |
+
+Reviewer status: all three completed and passed; round limit (2) reached. No Blocker or Major open.
+`impl_review.status: passed` (rounds 2); phase `status: impl-reviewed`.
