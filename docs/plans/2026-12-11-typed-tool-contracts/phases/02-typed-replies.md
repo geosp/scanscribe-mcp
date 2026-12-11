@@ -1,9 +1,9 @@
 ---
 phase: 2
 title: Typed replies and error codes
-status: approved
-branch: null
-base: null
+status: in-progress
+branch: feat/18-typed-tool-contracts
+base: 48e9e2af48965614f65eca4efccfae39d727527c
 delivers: [R1, R2, R3, R5, R6, R8, R9]
 design_review: { status: passed, rounds: 2, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
