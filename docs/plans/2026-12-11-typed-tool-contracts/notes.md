@@ -94,7 +94,10 @@ Verified in the installed FastMCP 4.2.4 source:
 - `get_ocr_result` returns one model with all branch-specific fields optional: the read
   branch sets `first_page`/`last_page`/`next_first_page`/`inline`/`text` (plus the
   conditionals), the write branch sets `output_path`/`pages`/`chars`; each field's
-  description names the branch that sets it, and R2 validates both shapes.
+  description names the branch that sets it, and R2 validates both shapes. Because the
+  merged schema cannot forbid a wrong-branch key set, the contract tests also assert each
+  reply's present-key set equals its branch's rule (R2's third scenario) — the guard the
+  single-shape models get for free from their required fields.
 - Builder order: construct the model with the data fields, derive the summary lines from
   them (`job_summary`, `flagged_lines` take the model), then set `message` on the same
   instance and serialize — text and structure can never disagree. `get_ocr_result`'s
@@ -108,24 +111,27 @@ Verified in the installed FastMCP 4.2.4 source:
 
 Mechanism: `ocr_service`, `jobs` and `uploads` today signal caller-facing failures as bare
 `ValueError`s that `tool_errors` collapses to text — distinct codes need distinguishable
-exceptions first. Branchable sites raise new `ValueError` subclasses (existing:
-`QueueFullError`, `UnknownJobError`; new: unknown upload/document, link busy/open,
-disallowed local path, wrong transport, option combination, engine-option mismatch,
-bad input spec), each carrying its code string; the service stays MCP-free (ADR-0004).
-The tool layer catches the mapped classes and *returns*
-`ToolResult(content=<same text>, structured_content={"error": {…}}, is_error=True)` —
-a raise cannot carry structured content — while unmapped exceptions keep the text-only
-raise. `details` carries only caller-safe data (ids, limits), never paths (R22/D11).
+exceptions first. Every synchronous, caller-facing failure becomes a `ValueError` subclass
+carrying its code string (existing: `QueueFullError`, `UnknownJobError`,
+`ServiceStuckError`; new ones for the table below), and `ocr_service`/`jobs`/`uploads`
+stay MCP-free (ADR-0004). One shared mapper in `results.py` — a sibling of `tool_errors`,
+the single funnel all six tools keep using — catches the mapped classes and builds
+`ToolResult(content=<same text>, structured_content={"error": {…}}, is_error=True)`;
+there are no per-tool handlers, and a raise cannot carry structured content. `details`
+carries only caller-safe data (ids, limits), never paths (R22/D11).
 
 | code | when |
 | --- | --- |
 | `unknown_job` | no job with the id (may have expired) |
-| `unknown_upload` | upload_id unknown or expired |
+| `unknown_upload` | upload_id or document id unknown or expired |
 | `queue_full` | the queue holds its limit |
-| `needs_http` / `needs_stdio` | upload tools on stdio; `input_path`/`output_path` on HTTP |
-| `local_paths_disabled` | a path parameter given with local paths off |
-| `upload_link_busy` / `upload_link_open` | files still arriving when a job starts |
-| `invalid_arguments` | disallowed combinations (e.g. `output_path` + page range) |
+| `service_stuck` | the worker has already failed its job; a new job is refused admission |
+| `job_not_ready` | `get_ocr_result` on a job that has not succeeded (state in the message) |
+| `needs_http` | `create_upload_link` or `check_upload` called on a stdio server |
+| `local_paths_disabled` | a path parameter (`input_path`, `output_path`) where the server forbids local paths |
+| `upload_link_busy` | files are still arriving through the link a job starts from |
+| `upload_link_open` | no file has arrived and the link still accepts uploads |
+| `invalid_arguments` | disallowed combinations and out-of-range page ranges (e.g. `output_path` + page range) |
 | `engine_option` | an option the server's engine rejects (e.g. `lang` on Docling) |
 
 Not codes: engine load and worker deaths end the *job* (`state: failed`, error text on a
@@ -137,10 +143,12 @@ shape.
 
 - `tests/test_contract.py`: fixture matrix {paddle, docling fake engines} × {stdio
   in-process, stdio subprocess, HTTP process} × {eager, dynamic}; discovery is selected
-  through the harness's own config (`BaseServerConfig(tool_discovery=…)` for the
-  in-process cell, `--tool-discovery` for the subprocess cells) — never through the
-  environment, because `tests/conftest.py`'s `clean_env` deletes `MCP_*` variables before
-  each test, which would silently force dynamic. Per tool: exact-name search finds it
+  through a switch the tests add in phase-01 task 2.1 — `tool_discovery` parameters on
+  `service_helpers`/`http_helpers` (they build `BaseServerConfig` today without it) and a
+  `--tool-discovery` flag parsed by the two test launchers, which call `run()` directly
+  and therefore never see the production CLI's flag. The environment is no channel:
+  `tests/conftest.py`'s autouse `clean_env` deletes every `MCP_*` variable in the pytest
+  process, and the launchers ignore unknown flags. Per tool: exact-name search finds it
   first (kit ADR-0001), entry equals eager `tools/list` dict, call (direct/proxied)
   result validated against the advertised schema with `jsonschema`.
 - Edge fixtures: empty page (no lines / no blocks), unreadable+truncated pages, JSON job
@@ -164,6 +172,8 @@ here carries `structuredContent` beside `isError` where the MCP spec permits omi
 a Document JSON section (envelope vs
 `scanscribe://schemas/document-v1.json`, inline vs artifact consumption paths), and
 Migration (0.3→0.4 kit behavior changes, additive wire changes, rollback expectations).
+The client recipe in the page validates `structuredContent` only when `isError` is false:
+an error result's payload is the error envelope, never the success schema.
 Reply tables and payload schemas are generated from the models, with a `test_docs.py`
 extension failing if the page drifts from `model_json_schema()`.
 `README.md` and `docs/ARCHITECTURE.md` gain short pointers; `docs/decision-log.md`

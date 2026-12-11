@@ -5,7 +5,7 @@ status: draft
 branch: null
 base: null
 delivers: [R4, R7]
-design_review: { status: changes-requested, rounds: 1, last: 2026-12-11 }
+design_review: { status: passed, rounds: 2, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
 approved: null
 ---
@@ -22,13 +22,14 @@ engine check is recorded.
 
 ### 1. Example client
 
-- [ ] 1.1 Add `docs/demos/2026-12-11-typed-contract-client/check_client.py`: the kit
+- [ ] 1.1 Add `docs/demos/2026-12-11-typed-contract-client/check_client.py`, mirroring
+  the in-house `docs/demos/*/check_client.py` pattern and generated-input style: the kit
   recipe (mode detection, exact-name search, schema fetch, direct/proxied call,
-  `jsonschema` validation, branch on `isError` + `error.code`) driving a whole OCR job,
-  including reconciliation of an `output_validation_failed` from `error.details` with no
-  blind retry (R4, D5); runs against a live URL or stdio command, `--mode`/`--transport`
-  flags. Verify: passes against the in-process fake and the stdio subprocess fixture in
-  CI.
+  `jsonschema` validation of non-error results only, branch on `isError` + `error.code`)
+  driving a whole OCR job, including reconciliation of an `output_validation_failed` from
+  the failure's `error.details` payload with no blind retry (R4, D5); runs against a live
+  URL or stdio command, `--mode`/`--transport` flags. Verify: passes against the
+  in-process fake and the stdio subprocess fixture in CI.
 
 ### 2. Docs
 
@@ -45,8 +46,9 @@ engine check is recorded.
 
 ### 3. Live verification
 
-- [ ] 3.1 Run `check_client.py` end to end on the owner's GPU machine: Paddle stdio and
-  Docling HTTP with a `format=json` job, validating every reply against the advertised
-  schemas and fetching the document artifact; record the run in
-  `docs/demos/2026-12-11-typed-contract-client/README.md` (demo format, R9). Verify: the
-  owner or their delegate signs the record.
+- [ ] 3.1 Run `check_client.py` end to end on the owner's GPU machine using only
+  generated/synthetic page inputs (no book text per AGENTS.md, nothing OCR'd into the
+  record): Paddle stdio and Docling HTTP with a `format=json` job, validating every
+  reply against the advertised schemas and fetching the document artifact; record the run
+  in `docs/demos/2026-12-11-typed-contract-client/README.md` (demo format, R9). Verify:
+  the owner or their delegate signs the record.

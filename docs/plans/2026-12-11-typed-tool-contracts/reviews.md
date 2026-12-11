@@ -33,3 +33,34 @@ lenses ran.
 | F22 | — | fresh reader | R8 and R4 hold several rules each | contested: each is a single rule ("behave exactly as today" / "must be able to"); the enumerations name its scope, not extra rules (writing.md rule 3) |
 | F23 | — | fresh reader | R2 and R5 have two scenarios each | accepted: writing.md rule 3 allows one bullet per scenario under one rule |
 | F24 | — | fresh reader | D1-D6 and the audit defer to `notes.md` | accepted: writing.md two-layers rule — evidence and depth live in notes.md, plan.md links; reviewers were lens-scoped (fresh reader sees plan.md only by design) |
+
+## 2026-12-11 · design-review · whole plan · round 2 · passed
+
+Reviewed revision: `1bbc60b`. Reviewers: fresh reader ✅ · codebase fit ✅ · zoom out ✅
+(full-lens re-check per policy). Raw reports in `docs/reviews/2026-12-11-typed-tool-contracts/raw/design-review-02-*.md`.
+Round-1 fixes verified: all 21 resolved findings hold; the audit inventory, d4 mapping
+sites and conftest handling re-checked line by line (codebase fit's "Revisions verified").
+
+| ID | Sev | Lens | Finding | Resolution |
+| --- | --- | --- | --- | --- |
+| G1 | Major | fresh reader | `message` mirror and "the summary" used undefined | fixed: Terms · summary lines / `message` |
+| G2 | Major | fresh reader | "stripped env" shorthand in R10 unexplained; scenario dense | fixed: R10 rewritten naming the harness switch and both failure modes |
+| G3 | Major | fresh reader | R4's reconcile path rests on an unstated kit field | fixed: R4 takes the key from phase-01 task 3.1's observation; Details: notes.md#d6 recipe |
+| G4 | Major | fresh reader | D3 sentences unreadable | fixed: Terms definitions + summary/message wording unified |
+| G5 | Major | codebase fit | notes.md#d5 still prescribed the env route (fix not propagated) | fixed: notes.md#d5 rewritten to the switch |
+| G6 | Major | codebase fit | `--tool-discovery` reaches neither test launcher; the in-process helpers have no switch — the eager cells could not run | fixed: phase-01 task 2.1 adds `tool_discovery` params to the helpers and a launcher flag, smoke-tested before 2.2 uses them |
+| G7 | Major | zoom out | D4's coded set non-exhaustive: stuck-service, wrong-state fetch, page ranges uncoded and undeclared | fixed: notes.md#d4 now enumerates all synchronous caller-facing failures (`service_stuck`, `job_not_ready`, ranges under `invalid_arguments`) |
+| G8 | Major | zoom out | merged `get_ocr_result` model loses the required-field guard | fixed: R2 scenario 3 key-set test; Risks entry; notes.md#d3 |
+| G9 | Major | zoom out | no named owner for exception→envelope mapping | fixed: D4/notes.md#d4 name one shared `results.py` mapper; phase-02 task 3.1 grep-verified |
+| G10 | Nit | fresh reader | Summary envelope abbreviated vs the full shape | fixed: Summary shows `{code, message, details?}` |
+| G11 | Nit | fresh reader | "strict clients begin validating" stated in Summary and What changes | fixed: kept in Summary only |
+| G12 | Nit | fresh reader | What-changes cites R6 for the single-serializer claim | fixed: cites D3 |
+| G13 | Nit | fresh reader | harness config used before D5 defines it | accepted: D5 is in-plan; R10 now names the concrete phase-01 task |
+| G14 | Nit | codebase fit | d4 table: busy/open conditions swapped | fixed in notes.md#d4 |
+| G15 | Nit | codebase fit | d4 mechanism categories didn't line up with codes | fixed: categories dropped, table is the list |
+| G16 | Nit | codebase fit | `needs_stdio` had no site | fixed: table now has `needs_http` + `local_paths_disabled` only |
+| G17 | Nit | codebase fit | example should mirror the in-house demo-client pattern | fixed: phase-03 task 1.1 |
+| G18 | Nit | codebase fit | live demo must use generated inputs (book-material rule) | fixed: phase-03 task 3.1 |
+| G19 | Nit | zoom out | R4 pinned `error.details.structured_content` before observation | fixed: key fixed by task 3.1 (same fix as G3) |
+| G20 | Nit | zoom out | recipe must validate only non-error results | fixed: notes.md#d6 and phase-03 task 1.1 |
+| G21 | Nit | zoom out | rollback didn't say what happens to the FastMCP cap | fixed: Rollout states it stays (kit 0.3.0 accepts the window) |

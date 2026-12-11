@@ -5,7 +5,7 @@ created: 2026-12-11
 updated: 2026-12-11
 risk: rigorous
 triggers: [public-contract, migration]
-design_review: { status: changes-requested, rounds: 1, last: 2026-12-11 }
+design_review: { status: passed, rounds: 2, last: 2026-12-11 }
 approved: null
 adr_review: null
 ---
@@ -21,9 +21,9 @@ Pydantic-model-derived `outputSchema`, and keeps success replies key-for-key ide
 the change is still additive-BREAKING, because strict clients begin validating the new
 schemas. Each tool keeps returning its `ToolResult` — text blocks included — with the
 reply model as the single canonical producer, declared through an explicit
-`output_schema=`. Branchable failures gain a stable `{"error": {"code": …}}` envelope
-inside the `isError: true` result. Contract tests cover both discovery modes, both
-transports and both engine fakes; a standalone client shows LLM-free consumption.
+`output_schema=`. Branchable failures gain an `{"error": {code, message, details?}}`
+envelope inside the `isError: true` result. Contract tests cover both discovery modes,
+both transports and both engine fakes; a standalone client shows LLM-free consumption.
 
 ```mermaid
 flowchart LR
@@ -46,25 +46,24 @@ prerequisite shipped as v0.4.0, so adoption is unblocked.
 - Pin `mcp-service-kit@v0.4.0`, cap `fastmcp` inside the kit's window, refresh `uv.lock`.
 - New `models.py`: one reply model per tool reply shape; reply construction moves from
   today's inline dicts (three tools build them in `tool.py`) onto typed models, and one
-  typed `results.py` helper stays the single place that serializes them (R6).
+  typed `results.py` helper stays the single place that serializes them (D3).
 - Each `@mcp.tool()` declares `output_schema=` from its model (R1, R2).
 - Branchable failures return a structured error envelope with a stable code inside the
   normal `isError: true` result (R5).
 - Protocol contract tests: discovery parity, schema validation of every fixture, error
-  parity, both discovery modes, both transports (R3, R4, R9).
-- New `docs/tool-contracts.md` (field semantics, payloads, error codes, migration);
-  README and ARCHITECTURE point to it (R7, R10).
-- **BREAKING** (additive, per migration notes): tools advertise `outputSchema` (strict
-  clients begin validating it) and error results may carry `structuredContent.error`;
-  `isError` and text content stay as today.
+  parity, both modes, both transports (R3, R4, R9).
+- New `docs/tool-contracts.md` (field semantics, payloads, error codes, migration),
+  linked from README and ARCHITECTURE (R7, R10).
+- **BREAKING** (additive, per migration notes): tools advertise an `outputSchema` and
+  error results may carry `structuredContent.error`; `isError` and text content stay as
+  today.
 
 ### Non-goals
 
 - Knowledge ingestion, indexing or lifecycle: geosp/mx-knowledge#9 owns those.
 - Engine behavior: OCR and document processing stay in the scanscribe library.
 - The Docling document JSON schema and its served resource: unchanged (ADR-0007).
-- A parallel envelope, retry wrapper or cache: the kit's discovery, dispatch and
-  validation are used as-is (ADR-0004 layout stays).
+- A parallel envelope, retry wrapper or cache: the kit's mechanisms are used as-is (ADR-0004 layout stays).
 
 ## Terms
 
@@ -78,6 +77,7 @@ prerequisite shipped as v0.4.0, so adoption is unblocked.
 - **eager / dynamic discovery**: `tools/list` shows the whole catalog versus the catalog hidden behind the reserved tools (kit default: dynamic).
 - **direct / proxied call**: `tools/call` naming the tool versus naming `call_tool`.
 - **reply model**: the Pydantic class that is the single source of one tool reply's structured fields and their schema.
+- **summary lines / `message`**: the human prose a reply builds from its data fields, sent as the first text block and mirrored into `structuredContent.message` so clients shown only structured content still see it (R6 keeps this unchanged).
 - **error envelope**: `{"error": {"code", "message", "details"?}}` inside an error result's `structuredContent`, per the kit's CONTRACT.md.
 - **pagination**: a reply over the server's `max_inline_chars` inline limit omits `text` (`inline: false`) or cuts at a page boundary and reports `next_first_page`.
 - **flagged pages**: a Docling job's `truncated_pages` / `unreadable_pages` lists.
@@ -96,6 +96,7 @@ from a domain reply model; a generic unconstrained object is never the only cont
 Every plain successful reply must validate against its tool's advertised `outputSchema`, on both engines and at every fixture edge case.
 - **Given** a succeeded job with an empty or unreadable page, **when** the client checks the reply against the advertised schema, **then** it validates.
 - **Given** a JSON job cut at the inline limit, **when** its paged reply is checked, **then** it validates, including `next_first_page` and `schema`.
+- **Given** a `get_ocr_result` read or write reply, **when** its key set is checked against the rule for that branch, **then** it holds exactly the keys that branch sets (the merged model alone cannot catch a wrong-shape reply).
 
 ### R3 · Discovery parity between modes
 
@@ -108,7 +109,7 @@ A program must be able to find a tool by exact name, take its schemas, call it i
 mode, validate the native `structuredContent`, and branch on failures — never by parsing
 text.
 - **Given** the example client, **when** it drives a job on either transport in either mode, **then** every reply validates and failures surface from `isError` and the code.
-- **Given** an `output_validation_failed` on `start_ocr_job`, **when** the client reconciles it, **then** it takes the already-created job id from `error.details.structured_content` and never blindly retries.
+- **Given** an `output_validation_failed` on `start_ocr_job`, **when** the client reconciles it, **then** it takes the already-created job id from the failure's `error.details` payload (exact key fixed by phase-01 task 3.1) and never blindly retries.
 
 ### R5 · Failures stay errors and become branchable
 
@@ -142,7 +143,7 @@ Contract tests run on fake engines with no GPU, Paddle or PyTorch, and the live-
 
 The pinned kit and FastMCP versions get recorded, and the kit's 0.4 migration steps are
 worked through with their outcome recorded.
-- **Given** the suite on kit v0.4.0 before schemas land, **when** it runs with discovery forced eager through the harness's own config (never the stripped env), **then** no result is rejected (the guide's pre-check, here proving the untyped upgrade behavior-neutral).
+- **Given** the suite on kit v0.4.0 before schemas land, **when** it runs in eager mode through the new test harness switch (phase 01 task 2.1, since the environment gets deleted and the launchers see no CLI flag), **then** no result is rejected — the guide's pre-check, here proving the untyped upgrade behavior-neutral.
 
 ## Decisions
 
@@ -177,14 +178,15 @@ fields as nulls (changes the wire for no consumer's benefit). Details: notes.md#
 ### D4 · Stable error codes as a versioned list, via typed exceptions
 
 Branchable service failures gain `ValueError` subclasses carrying a stable code (the
-service stays MCP-free per ADR-0004); the tool layer converts a mapped exception into a
-*returned* `ToolResult(is_error=True)` with the envelope — a raise cannot carry structured
-content — and unmapped failures keep today's text-only raise. Codes are added, never
-removed or renamed; none is parsed from text. Engine and worker failures are not codes:
-they end the job (`state: failed`, error text on a successful reply), which is where
-clients branch for them. Rejected: a code inside the success schema (turns failures into
-successes); `engine_unavailable` as a tool error (unreachable, the failure is
-asynchronous). Details: notes.md#d4
+service stays MCP-free per ADR-0004). One shared mapper in `results.py` (a sibling of
+`tool_errors`, reused by all six tools — no per-tool `try/except`) turns a mapped
+exception into a *returned* `ToolResult(is_error=True)` with the envelope (a raise
+carries no structured content); unmapped failures keep today's text-only raise.
+notes.md#d4 enumerates the coded set — every synchronous, caller-facing `ValueError`;
+codes are added, never removed, and none is parsed from text. Engine and worker failures
+are not codes: they end the job (`state: failed`, error text on a successful reply),
+where clients branch. Rejected: a code inside the success schema (failures would read as
+successes); per-tool handlers (diverges from D3's single producer). Details: notes.md#d4
 
 ### D5 · Contract tests reuse the existing harnesses
 
@@ -205,8 +207,7 @@ every session per the token-budget rules). Details: notes.md#d6
 
 ## Assumptions
 
-- `mx-knowledge` has no adapter merged (verified: none in its `main` tree), so every wire
-  change here is additive for real consumers.
+- `mx-knowledge` has no adapter merged (verified: none in its `main` tree), so every wire change here is additive for real consumers.
 - The audit's field inventory (notes.md#audit) matches production behavior; R2's fixtures
   are the check.
 - The owner will run or delegate the GPU manual check as for the 2026-12-09 demos.
@@ -226,16 +227,17 @@ every session per the token-budget rules). Details: notes.md#d6
   pre-check only proves the untyped upgrade behavior-neutral.
 - FastMCP 4.3 breaks the kit's internal hooks → the cap keeps resolution inside the
   audited window; the kit's weekly CI gates any rise.
-- Engine-conditional fields make the shared model loose → descriptions name each group's
-  engine and replies carry `engine` to branch on; a later minor may split models.
+- Engine-conditional fields make the shared model loose → descriptions name each group's engine and replies carry `engine` to branch on; a later minor may split models.
+- The merged all-optional `get_ocr_result` model cannot forbid a wrong-branch key set → contract tests assert each reply's key set against its branch rule (R2 scenario 3).
 
 ## Rollout & rollback
 
 Kit pin and pre-check (01) → typed replies and codes (02) → example, docs, live demo
 (03) → owner merges and tags the release mx-knowledge#9 pins. No stored-state migration:
-the document store, uploads and jobs are untouched. Rollback: re-pin kit v0.3.0, revert
-the schema commits, and annotate the decision-log entries; clients must tolerate a missing
-`outputSchema` and missing `error.code` (documented).
+the document store, uploads and jobs are untouched. Rollback: re-pin kit v0.3.0 (the
+`fastmcp` cap can stay — 0.3.0 accepts the same window), revert the schema commits, and
+annotate the decision-log entries; clients must tolerate a missing `outputSchema` and
+missing `error.code` (documented).
 
 ## Open questions
 
@@ -263,7 +265,7 @@ the schema commits, and annotate the decision-log entries; clients must tolerate
 
 | Phase | Title | Status | Tasks |
 | --- | --- | --- | --- |
-| 01 | Adopt kit v0.4.0 | draft | 0/4 |
+| 01 | Adopt kit v0.4.0 | draft | 0/5 |
 | 02 | Typed replies and error codes | draft | 0/9 |
 | 03 | Programmatic example, docs, live check | draft | 0/4 |
 

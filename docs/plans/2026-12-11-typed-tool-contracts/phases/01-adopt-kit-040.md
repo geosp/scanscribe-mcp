@@ -5,7 +5,7 @@ status: draft
 branch: null
 base: null
 delivers: [R10]
-design_review: { status: changes-requested, rounds: 1, last: 2026-12-11 }
+design_review: { status: passed, rounds: 2, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
 approved: null
 ---
@@ -29,12 +29,17 @@ worked through with their outcome recorded — before any tool gains a schema.
 
 ### 2. Migration-guide checks
 
-- [ ] 2.1 Run the whole suite with discovery forced eager through the harness config
-  (`BaseServerConfig(tool_discovery="eager")` in-process; `--tool-discovery eager` for the
-  subprocess cells) and with the dynamic default (R10). Verify: both runs green; the eager
-  run proves the untyped 0.3→0.4 upgrade behavior-neutral. Never force it via the
-  environment — `tests/conftest.py` deletes `MCP_*` before each test (notes.md#d5).
-- [ ] 2.2 Confirm no response cache is in use and record it in the phase notes for
+- [ ] 2.1 Add a discovery-mode switch the tests can use: `tool_discovery` parameters on
+  the in-process harnesses (`service_helpers`, `http_helpers` build `BaseServerConfig`),
+  and a `--tool-discovery` flag parsed by `tests/stdio_launcher.py` and
+  `tests/http_launcher.py` (they call `run()` directly, so the production CLI's flag
+  never reaches them). Verify: one smoke test starts each harness in eager and in
+  dynamic and sees the catalog difference.
+- [ ] 2.2 Run the whole suite eager and dynamic through that switch (R10). Verify: both
+  runs green — the eager run proves the untyped 0.3→0.4 upgrade behavior-neutral. Never
+  force it through the environment: `tests/conftest.py` deletes `MCP_*` in the pytest
+  process and the launchers ignore unknown CLI flags (notes.md#d5).
+- [ ] 2.3 Confirm no response cache is in use and record it in the phase notes for
   `docs/tool-contracts.md` (D1, migration step 2). Verify: grep over `src/` shows no
   `mcp_service_kit.cache` import and no middleware registration; note added.
 
@@ -42,6 +47,7 @@ worked through with their outcome recorded — before any tool gains a schema.
 
 - [ ] 3.1 Prove the kit validator is active in this server: a throwaway kit-built server
   with one deliberately broken typed tool yields `isError: true` with
-  `error.code == "output_validation_failed"` and the original payload in
-  `error.details`, in both discovery modes (D5). Verify: new test passes on stdio and
-  in-memory.
+  `error.code == "output_validation_failed"`, in both discovery modes, and record the
+  exact `error.details` key holding the original payload (D5). Verify: new test passes on
+  stdio and in-memory; the recorded key feeds R4's reconciliation wording and
+  `docs/tool-contracts.md`.

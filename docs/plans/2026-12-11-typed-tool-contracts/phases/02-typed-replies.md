@@ -5,7 +5,7 @@ status: draft
 branch: null
 base: null
 delivers: [R1, R2, R3, R5, R6, R8, R9]
-design_review: { status: changes-requested, rounds: 1, last: 2026-12-11 }
+design_review: { status: passed, rounds: 2, last: 2026-12-11 }
 impl_review: { status: none, rounds: 0, last: null }
 approved: null
 ---
@@ -48,11 +48,12 @@ transports, with fake engines.
 ### 3. Error envelope
 
 - [ ] 3.1 Give branchable service failures `ValueError` subclasses carrying stable codes
-  (service stays MCP-free), and convert the tool layer's mapped exceptions and direct
-  `ToolError` raises into *returned* `ToolResult(is_error=True)` with the envelope —
-  raises cannot carry structured content (notes.md#d4); keep `isError: true`, keep text,
+  (service stays MCP-free), and route all six tools' mapped exceptions and direct
+  `ToolError` raises through one shared `results.py` mapper that *returns*
+  `ToolResult(is_error=True)` with the envelope — raises cannot carry structured content,
+  and no tool grows its own handler (notes.md#d4); keep `isError: true`, keep text,
   keep the no-paths rule (R5). Verify: each code's test asserts `error.code` and equal
-  text semantics.
+  text semantics; grep shows error construction only in `results.py`.
 - [ ] 3.2 Keep unmapped failures text-only through `tool_errors`, and prove a raised
   `ToolError` and a returned error result reach the client identically in structure
   (flag + code-or-absence) in both modes (R5). Verify: parity test.
@@ -71,8 +72,9 @@ transports, with fake engines.
 - [ ] 4.3 Schema validation tests: every edge fixture (empty page, flagged pages, JSON
   job cut at the limit, over-limit range, artifact reply, write reply, `files: []`,
   failed and expired jobs) validated against the advertised schema with `jsonschema`,
-  both engines, both modes (R2). Verify: green; adding a stray field to one payload makes
-  it fail (mutation check).
+  both engines, both modes; plus the `get_ocr_result` read/write key-set rule (R2's third
+  scenario). Verify: green; adding a stray field to one payload makes it fail (mutation
+  check).
 - [ ] 4.4 Error and security parity: each D4 code equal on direct and proxied calls;
   unknown tool fails both paths; HTTP bearer rejection and hidden-tool rules unchanged in
   both discovery modes (R5, R8). Verify: green.
