@@ -60,7 +60,7 @@ transports, with fake engines.
 
 ### 4. Protocol contract tests
 
-- [ ] 4.1 `tests/test_contract.py` matrix harness: fake engines × transports (in-process,
+- [x] 4.1 `tests/test_contract.py` matrix harness: fake engines × transports (in-process,
   stdio subprocess, HTTP process) × discovery modes, selected through harness config, not
   the environment (D5, R9). Verify: a lifecycle smoke case runs in every cell, and the
   whole existing suite passes in both modes with schemas live (the real strict-client
