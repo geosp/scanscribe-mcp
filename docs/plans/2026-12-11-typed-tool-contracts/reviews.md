@@ -328,3 +328,14 @@ errors were still removed (`_recovered_job_id` narrowing, `TextResourceContents`
 Reviewer status (round 4): passed — 0 Blocker/Major, the reviewer that ran completed; suite 427 green
 both modes, `ruff`/`format`/`mypy`/`sync_agents` clean.
 `impl_review.status: passed` (rounds 4); phase `status: impl-reviewed`.
+
+## 2026-12-11 · ADR review
+
+Reviewed the ADRs in force (ADR-0001–0007, all `accepted`, none superseded) against the plan's
+Decisions D1–D6. D1 is recorded in `docs/decision-log.md` (the kit/FastMCP pin); D5/D6 are tactical
+(test harnesses, the docs page). **D2 + D3 + D4** — deriving every tool's `outputSchema` from a shared
+`models.py` reply model and a versioned, additive-only stable error-code set returned via one mapper —
+are a durable public-contract commitment that constrains every future tool and were **not** recorded in
+any ADR in force. Created **ADR-0008** (typed tool contracts). No existing ADR was edited. ADR-0007
+(the served JSON document schema) stays in force; ADR-0008 is complementary (the reply `outputSchema`
+and error codes), not a supersede. `adr_review` set; plan `status: closed`.
