@@ -1,8 +1,8 @@
 ---
 title: Discoverable, typed MCP tool contracts
-status: in-progress
+status: implemented
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-12
 risk: rigorous
 triggers: [public-contract, migration]
 design_review: { status: passed, rounds: 2, last: 2026-12-11 }
