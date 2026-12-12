@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: Programmatic example, docs, live check
-status: impl-reviewed
+status: done
 branch: feat/18-typed-tool-contracts
 base: 61ccaed32dcb901f18e58a6671668b3c47060ed4
 delivers: [R4, R7]
@@ -46,7 +46,7 @@ engine check is recorded.
 
 ### 3. Live verification
 
-- [ ] 3.1 Run `check_client.py` end to end on the owner's GPU machine using only
+- [x] 3.1 Run `check_client.py` end to end on the owner's GPU machine using only
   generated/synthetic page inputs (no book text per AGENTS.md, nothing OCR'd into the
   record): Paddle stdio and Docling HTTP with a `format=json` job, validating every
   reply against the advertised schemas and fetching the document artifact; record the run

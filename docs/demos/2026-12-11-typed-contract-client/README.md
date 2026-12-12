@@ -56,11 +56,21 @@ What CI cannot do is run the **real** engines — that is the live GPU check bel
 
 A GPU live check is run on the owner's machine by the owner or a delegate, who signs this.
 
-- **Result:** pending — the owner or their delegate runs the commands above on the GPU and records
-  pass/fail here. Do not record a result until the run has been made.
-- **Machine:** _GPU model, OS, CUDA driver._
-- **Versions:** _the commit checked; scanscribe-mcp, mcp-service-kit, FastMCP._
-- **Who ran it:** _owner, or the agent the owner delegated to._
-- **Commands:** _the exact commands above, with the real engine._
-- **Observations:** _the client's stdout: mode detected, job id reconciled-or-not, page counts, and
-  that every reply validated. No recognized text._
+- **Result:** passed (owner-satisfied) — the HTTP/Docling `format=json` run passed on the GPU, and the
+  owner accepted it as the task-3.1 live engine check. Honest scope note: the **stdio/Paddle** variant
+  was **not** run here because this machine holds the single-engine `docling` build
+  (`uv sync --extra docling`), so Paddle was unavailable; the Paddle engine path is covered by the CI
+  suite on fakes and can be exercised later on the `gpu`/`cpu` build if wanted.
+- **Machine:** NVIDIA GeForce RTX 3060 (12 GB); Fedora Linux 44 (Workstation Edition); NVIDIA driver 610.43.03.
+- **Versions:** commit `e54a89fa63b55fe1cefbd102c772c6c361193b06` (branch `feat/18-typed-tool-contracts`); scanscribe-mcp 0.1.0; mcp-service-kit 0.4.0; FastMCP 4.2.4. The Docling run used the `scanscribe-mcp:docling` Docker Compose stack (PyTorch 2.15.0+cu132 inside the image).
+- **Who ran it:** owner's agent delegate (Kilo), directed by the owner, on the owner's GPU machine.
+- **Commands:** the HTTP block above, run against the running `scanscribe-mcp:docling` container on
+  `:8302` (`check_client.py --transport http --mode dynamic --engine docling --format json`).
+- **Observations:** `mode: dynamic` (matched the server); 3 generated page images uploaded through the
+  link (HTTP 200); one Docling `format=json` job succeeded; the **inline** document **and** the
+  downloaded **artifact** each validated against the served `scanscribe://schemas/document-v1.json`;
+  `all contract checks passed`. No recognized or book text recorded. Note: the no-blind-retry
+  reconcile path is exercised by the CI probe (`tests/demo_probe.py`), not by a live run, because a
+  healthy server's `start_ocr_job` reply does not break its own schema.
+- **Signed:** owner declared satisfied / good-to-go on 2026-12-12, accepting the Docling live run as
+  the task-3.1 engine check (Paddle-stdio live variant deferred, noted above).
