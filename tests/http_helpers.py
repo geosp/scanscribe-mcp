@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
 import socket
 import subprocess
 import sys
@@ -24,6 +23,7 @@ from scanscribe_mcp.config import AppConfig, ScanscribeMcpConfig
 from scanscribe_mcp.server import ScanscribeMCPServer
 from scanscribe_mcp.service import ScanscribeMCPService
 
+from . import discovery
 from .fakes import FakeDocumentEngineFactory, FakeEngineFactory
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,14 +32,24 @@ TOKEN = "test-token-not-a-secret"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
-def http_config(tmp_path: Path, *, auth: bool = True, **ocr: Any) -> AppConfig:
+def http_config(
+    tmp_path: Path,
+    *,
+    auth: bool = True,
+    tool_discovery: discovery.Mode | None = None,
+    **ocr: Any,
+) -> AppConfig:
     ocr.setdefault("output_dir", tmp_path / "data" / "documents")
     ocr.setdefault("work_dir", tmp_path / "data" / "work")
     ocr.setdefault("public_base_url", BASE_URL)
     if auth:
         ocr.setdefault("token", SecretStr(TOKEN))
     return AppConfig(
-        server=BaseServerConfig(transport="http", auth_enabled=auth),  # type: ignore[arg-type]
+        server=BaseServerConfig(
+            transport="http",  # type: ignore[arg-type]
+            auth_enabled=auth,
+            tool_discovery=tool_discovery or discovery.mode,
+        ),
         ocr=ScanscribeMcpConfig(**ocr),
     )
 
@@ -63,10 +73,11 @@ async def http_server(
     factory: FakeEngineFactory | None = None,
     *,
     auth: bool = True,
+    tool_discovery: discovery.Mode | None = None,
     document_factory: FakeDocumentEngineFactory | None = None,
     **ocr: Any,
 ) -> AsyncIterator[HttpServer]:
-    config = http_config(tmp_path, auth=auth, **ocr)
+    config = http_config(tmp_path, auth=auth, tool_discovery=tool_discovery, **ocr)
     service = ScanscribeMCPService(config, factory or FakeEngineFactory(), document_factory)
     server = ScanscribeMCPServer(config.server, service)
     app = server.create_asgi_app()
@@ -165,13 +176,18 @@ def free_port() -> int:
 
 
 @contextlib.contextmanager
-def http_process(tmp_path: Path, *args: str) -> Iterator[tuple[subprocess.Popen[str], str]]:
-    """The real HTTP server in a process of its own (tests/http_launcher.py), on a free port.
+def http_process(
+    tmp_path: Path, *args: str, module: str = "tests.http_launcher"
+) -> Iterator[tuple[subprocess.Popen[str], str]]:
+    """The real HTTP server in a process of its own (`module`, default `tests.http_launcher`).
 
-    Its stdout and stderr are both in `process.stdout`.
+    Its stdout and stderr are both in `process.stdout`. Pass `module="tests.http_docling_launcher"`
+    to run the Docling fake engine instead of the Paddle one.
     """
     port = free_port()
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("MCP_", "SCANSCRIBE_MCP_"))}
+    if "--tool-discovery" not in args:
+        args = (*args, "--tool-discovery", discovery.mode)
+    env = discovery.subprocess_env()
     env |= {
         "MCP_HOST": "127.0.0.1",
         "MCP_PORT": str(port),
@@ -182,7 +198,7 @@ def http_process(tmp_path: Path, *args: str) -> Iterator[tuple[subprocess.Popen[
         "FASTMCP_SHOW_SERVER_BANNER": "false",
     }
     process = subprocess.Popen(
-        [sys.executable, "-m", "tests.http_launcher", *args],
+        [sys.executable, "-m", module, *args],
         cwd=ROOT,
         env=env,
         stdout=subprocess.PIPE,

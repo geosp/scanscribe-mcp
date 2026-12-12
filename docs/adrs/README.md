@@ -14,3 +14,4 @@ ADRs record decisions that should outlive the plan that made them. `impl-plan` p
 | [0005](0005-engine-is-a-server-setting.md) | The OCR engine is a server setting, with a second injected factory | accepted |
 | [0006](0006-one-dockerfile-docling-override.md) | One Dockerfile for both engines, with a Docling compose override | accepted |
 | [0007](0007-server-owns-the-json-schema.md) | The server owns the JSON results' schema, pinned to scanscribe's writer | accepted |
+| [0008](0008-typed-tool-contracts.md) | Typed tool contracts: object `outputSchema`s from reply models and an additive-only error-code set | accepted |

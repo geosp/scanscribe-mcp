@@ -11,15 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from scanscribe_mcp.config import AppConfig
-from scanscribe_mcp.server import ScanscribeMCPServer
-from scanscribe_mcp.service import ScanscribeMCPService
-
-from .fakes import FakeEngineFactory
 from .http_helpers import BASE_URL, CONTENT_TYPE, HttpServer, http_server, multipart, png
+from .service_helpers import stdio_client
 
 
 async def link(s: HttpServer, **arguments: Any) -> dict[str, Any]:
@@ -91,15 +86,8 @@ async def test_check_upload_waits_for_a_file(tmp_path: Path) -> None:
 
 
 async def test_upload_tools_need_http() -> None:
-    config = AppConfig()
-    service = ScanscribeMCPService(config, FakeEngineFactory())
-    server = ScanscribeMCPServer(config.server, service)
-    service.initialize()
-    try:
-        async with Client(server.create_mcp_app()) as client:
-            with pytest.raises(ToolError, match="needs the HTTP server.*input_path"):
-                await client.call_tool("create_upload_link", {})
-            with pytest.raises(ToolError, match="needs the HTTP server.*input_path"):
-                await client.call_tool("check_upload", {"upload_id": "abc"})
-    finally:
-        service.cleanup()
+    async with stdio_client() as client:
+        with pytest.raises(ToolError, match="needs the HTTP server.*input_path"):
+            await client.call_tool("create_upload_link", {})
+        with pytest.raises(ToolError, match="needs the HTTP server.*input_path"):
+            await client.call_tool("check_upload", {"upload_id": "abc"})

@@ -1,6 +1,6 @@
 """Run the real HTTP server with the fake engine, for the HTTP subprocess tests (D3, R28).
 
-    python -m tests.http_launcher [--hang-on-page N]
+    python -m tests.http_launcher [--hang-on-page N] [--tool-discovery dynamic|eager]
 
 Configuration comes from the environment (MCP_PORT, SCANSCRIBE_MCP_TOKEN, ...), as in
 production. With --hang-on-page N the fake engine blocks on page N for ever, so the watchdog
@@ -17,6 +17,7 @@ from scanscribe_mcp.config import AppConfig
 from scanscribe_mcp.server import ScanscribeMCPServer
 from scanscribe_mcp.service import ScanscribeMCPService
 
+from . import discovery
 from .fakes import FakeEngineFactory
 
 
@@ -29,6 +30,7 @@ def main() -> None:
         hooks[page] = lambda: never.wait() and None
     config = AppConfig()
     config.server.transport = "http"
+    config.server.tool_discovery = discovery.parse_mode(sys.argv)
     service = ScanscribeMCPService(config, FakeEngineFactory(hooks=hooks))
     ScanscribeMCPServer(config.server, service).run()
 

@@ -8,8 +8,9 @@ from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
+from ...models import JobReply
 from ...ocr_service import OcrService
-from ...results import job_fields, reply, tool_errors
+from ...results import finish, job_reply, reply, tool_errors
 
 COMMON = """\
 Start OCR of one input as a background job and return its job_id at once
@@ -31,7 +32,10 @@ DESCRIPTIONS = {
 
 
 def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
-    @mcp.tool(description=DESCRIPTIONS[ocr.engine])
+    @mcp.tool(
+        description=DESCRIPTIONS[ocr.engine],
+        output_schema=JobReply.model_json_schema(),
+    )
     async def start_ocr_job(
         input_path: Annotated[
             str | None,
@@ -68,7 +72,7 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
             ),
         ] = None,
     ) -> ToolResult:
-        with tool_errors("start_ocr_job"):
+        with tool_errors("start_ocr_job") as call:
             job = ocr.start_job(
                 input_path=input_path,
                 upload_id=upload_id,
@@ -78,23 +82,25 @@ def register_tool(mcp: FastMCP, ocr: OcrService) -> None:
                 columns=columns,
                 format=format,
             )
-        fields = job_fields(job, ocr.clock())
-        if job.input.page_count is not None:
-            fields["page_images"] = job.input.page_count
-        options = job.options
-        if options.engine == "docling":
-            described = f"Docling, dpi {options.dpi}, format {options.format}"
-        else:
-            described = f"lang {options.lang}, dpi {options.dpi}, columns {options.columns}"
-        lines = [f"Job {job.id} is {job.state} ({described})."]
-        if job.input.files:
-            fields["files"] = list(job.input.files)
-            shown = ", ".join(job.input.files[:10])
-            more = len(job.input.files) - 10
-            lines.append(
-                f"It took {len(job.input.files)} uploaded file(s): {shown}"
-                + (f" and {more} more" if more > 0 else "")
-                + "."
-            )
-        lines.append(f"Follow it with get_ocr_job(job_id={job.id!r}, wait_s=60).")
-        return reply(lines, fields)
+            fields = job_reply(job, ocr.clock())
+            if job.input.page_count is not None:
+                fields.page_images = job.input.page_count
+            options = job.options
+            if options.engine == "docling":
+                described = f"Docling, dpi {fields.dpi}, format {fields.format}"
+            else:
+                described = f"lang {fields.lang}, dpi {fields.dpi}, columns {fields.columns}"
+            lines = [f"Job {fields.job_id} is {fields.state} ({described})."]
+            if job.input.files:
+                fields.files = list(job.input.files)
+                shown = ", ".join(job.input.files[:10])
+                more = len(job.input.files) - 10
+                lines.append(
+                    f"It took {len(job.input.files)} uploaded file(s): {shown}"
+                    + (f" and {more} more" if more > 0 else "")
+                    + "."
+                )
+            lines.append(f"Follow it with get_ocr_job(job_id={fields.job_id!r}, wait_s=60).")
+            fields.message = "\n".join(lines)
+            call.result = reply(fields)
+        return finish(call, "start_ocr_job")

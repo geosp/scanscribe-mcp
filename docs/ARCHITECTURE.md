@@ -1,6 +1,6 @@
 # Architecture
 
-scanscribe-mcp wraps [scanscribe](https://github.com/geosp/scanscribe)'s public library API (`scanscribe.__all__`, pinned at a Git tag) in an MCP server built on mcp-service-kit. The layout follows the owner's pandoc-mcp. Decisions and their reasons are in [the plan](plans/2026-11-21-mcp-server/plan.md) (D1-D12).
+scanscribe-mcp wraps [scanscribe](https://github.com/geosp/scanscribe)'s public library API (`scanscribe.__all__`, pinned at a Git tag) in an MCP server built on mcp-service-kit. The layout follows the owner's pandoc-mcp. Decisions and their reasons are in [the plan](plans/2026-11-21-mcp-server/plan.md) (D1-D12). The tools' typed contracts — the model-derived `outputSchema`s, the error codes, the document JSON and the 0.3→0.4 migration a programmatic client relies on — are in [tool-contracts.md](tool-contracts.md).
 
 ## Layers
 

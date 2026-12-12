@@ -13,8 +13,10 @@ from typing import Any
 import pytest
 from fastmcp.exceptions import ToolError
 
+from . import discovery
 from .fakes import make_pdf
 from .http_helpers import HttpServer, http_server, new_link, png, run_job, send, upload
+from .instructions import detailed_text
 
 
 def zip_of(count: int) -> bytes:
@@ -38,14 +40,17 @@ async def start_error(s: HttpServer, **arguments: Any) -> str:
 
 async def test_http_instructions_describe_uploads(tmp_path: Path) -> None:
     async with http_server(tmp_path) as s:
-        # Dynamic discovery: initialize carries the bootstrap text (with the token rule); the
-        # detailed instructions stay behind the always-visible get_instructions tool.
-        bootstrap = s.mcp.instructions
-        assert bootstrap is not None
-        assert "get_instructions" in bootstrap
-        assert "Never ask the user for the server's token" in bootstrap
-        detailed = (await s.mcp.call_tool("get_instructions", {})).structured_content["result"]
+        # The detailed instructions are the same text in both modes; only how a client reaches
+        # them differs. Both carry the upload guidance and the token rule, and omit the stdio-only
+        # input_path. Dynamic additionally shows a bootstrap text at initialize.
+        detailed = await detailed_text(s.mcp)
         assert "create_upload_link" in detailed and "input_path" not in detailed  # fmt: skip
+        assert "Never ask the user for the server's token" in detailed
+        if discovery.mode == "dynamic":
+            bootstrap = s.mcp.instructions
+            assert bootstrap is not None
+            assert "get_instructions" in bootstrap
+            assert "Never ask the user for the server's token" in bootstrap
 
 
 async def test_jobs_from_an_upload_id_and_from_documents(tmp_path: Path) -> None:

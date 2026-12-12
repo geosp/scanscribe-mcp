@@ -43,6 +43,17 @@ from scanscribe import (
 
 from .config import ScanscribeMcpConfig
 from .documents import DocumentStore, StoredDocument
+from .errors import (
+    EngineOptionError,
+    InvalidArgumentsError,
+    JobNotReadyError,
+    LocalPathsDisabledError,
+    NeedsHttpError,
+    ServiceStuckError,
+    UnknownUploadError,
+    UploadLinkBusyError,
+    UploadLinkOpenError,
+)
 from .jobs import Clock, Job, JobInput, JobState, JobTable, OcrOptions, Step, new_job_id
 from .uploads import (
     IMAGES,
@@ -103,10 +114,6 @@ class JobError(Exception):
     """A job failure whose message is safe to show the caller as it is."""
 
 
-class ServiceStuckError(ValueError):
-    """A page hung; no new job may start until the server restarts (R28)."""
-
-
 STUCK_MESSAGE = (
     "a page took longer than SCANSCRIBE_MCP_PAGE_TIMEOUT_S and the OCR engine may still be "
     "busy with it; restart the server to run more jobs"
@@ -146,7 +153,9 @@ def page_range(first_page: int | None, last_page: int | None, total: int) -> tup
     first = 1 if first_page is None else first_page
     last = total if last_page is None else last_page
     if not 1 <= first <= last <= total:
-        raise ValueError(f"pages {first} to {last} are out of range; the result has {total} pages")
+        raise InvalidArgumentsError(
+            f"pages {first} to {last} are out of range; the result has {total} pages"
+        )
     return first, last
 
 
@@ -354,7 +363,9 @@ class OcrService:
         if input_path is not None:
             self.check_local_paths("input_path")
             if not input_path.strip():
-                raise ValueError("input_path is empty; pass the path of a PDF or an image folder")
+                raise InvalidArgumentsError(
+                    "input_path is empty; pass the path of a PDF or an image folder"
+                )
         given = [
             name
             for name, value in (
@@ -365,7 +376,7 @@ class OcrService:
             if value is not None
         ]
         if len(given) != 1:
-            raise ValueError(
+            raise InvalidArgumentsError(
                 "pass exactly one input: upload_id, document or input_path"
                 + (f" (got {', '.join(given)})" if given else "")
             )
@@ -375,7 +386,7 @@ class OcrService:
         if input_path is not None:
             job_input = self._local_input(input_path)
         elif self.store is None or self.uploads is None or self.work_dir is None:
-            raise ValueError(
+            raise NeedsHttpError(
                 f"{given[0]} needs the HTTP server's upload links; on this local server, pass "
                 "input_path instead"
             )
@@ -436,39 +447,41 @@ class OcrService:
         dpi = config.default_dpi if dpi is None else dpi
         format = "text" if format is None else format
         if format not in FORMATS:
-            raise ValueError(f"format must be one of {', '.join(FORMATS)}, got {format!r}")
+            raise InvalidArgumentsError(
+                f"format must be one of {', '.join(FORMATS)}, got {format!r}"
+            )
         if self.engine == "docling":
             if lang is not None:
-                raise ValueError(
+                raise EngineOptionError(
                     "lang is not accepted on this server: its Docling engine reads any language "
                     "without one; leave lang out"
                 )
             if columns is not None and columns != 1:
-                raise ValueError(
+                raise EngineOptionError(
                     f"columns {columns} is not accepted on this server: its Docling engine reads "
                     "a page's columns itself; leave columns out"
                 )
             self._check_dpi(dpi)
             return OcrOptions(lang=None, dpi=dpi, columns=1, engine="docling", format=format)
         if format != "text":
-            raise ValueError(
+            raise EngineOptionError(
                 f"format {format!r} needs the Docling engine; this server runs Paddle, which "
                 "writes only text"
             )
         lang = config.lang if lang is None else lang
         columns = config.default_columns if columns is None else columns
         if lang not in config.langs:
-            raise ValueError(
+            raise EngineOptionError(
                 f"lang {lang!r} is not available; this server allows: {', '.join(config.langs)}"
             )
         self._check_dpi(dpi)
         if not 1 <= columns <= config.max_columns:
-            raise ValueError(f"columns must be 1 to {config.max_columns}, got {columns}")
+            raise InvalidArgumentsError(f"columns must be 1 to {config.max_columns}, got {columns}")
         return OcrOptions(lang=lang, dpi=dpi, columns=columns)
 
     def _check_dpi(self, dpi: int) -> None:
         if not self.config.min_dpi <= dpi <= self.config.max_dpi:
-            raise ValueError(
+            raise InvalidArgumentsError(
                 f"dpi must be {self.config.min_dpi} to {self.config.max_dpi}, got {dpi}"
             )
 
@@ -477,18 +490,18 @@ class OcrService:
         if self.local_paths:
             return
         if self.transport != "stdio" and argument == "output_path":
-            raise ValueError(
+            raise LocalPathsDisabledError(
                 "output_path is not accepted over HTTP: the server can't write your files. "
                 "Use the download URL that get_ocr_result returns, or get the text inline or in "
                 "page ranges with first_page and last_page. Files reach this server only "
                 "through upload links (create_upload_link)"
             )
         if self.transport != "stdio":
-            raise ValueError(
+            raise LocalPathsDisabledError(
                 f"{argument} is not accepted over HTTP: the server can't read your files. "
                 "Call create_upload_link, upload the files, and pass the upload_id instead"
             )
-        raise ValueError(
+        raise LocalPathsDisabledError(
             f"{argument} is turned off on this server (SCANSCRIBE_MCP_ALLOW_LOCAL_PATHS=false)"
         )
 
@@ -498,32 +511,34 @@ class OcrService:
         try:
             path = path.resolve()
             if not path.exists():
-                raise ValueError(f"input_path not found: {input_path}")
+                raise InvalidArgumentsError(f"input_path not found: {input_path}")
             if path.is_dir():
                 count = count_page_images(path)
                 if count > self.config.max_pages:
-                    raise ValueError(self._too_many_pages(input_path, count))
+                    raise InvalidArgumentsError(self._too_many_pages(input_path, count))
                 return JobInput(kind="folder", path=path, name=input_path, page_count=count)
             return JobInput(kind="file", path=path, name=input_path, size=path.stat().st_size)
         except OSError as exc:
-            raise ValueError(f"cannot read input_path {input_path} ({type(exc).__name__})") from exc
+            raise InvalidArgumentsError(
+                f"cannot read input_path {input_path} ({type(exc).__name__})"
+            ) from exc
 
     def _upload_input(self, upload_id: str, job_id: str) -> tuple[Grant, JobInput]:
         """The input from an upload link's files; any refusal leaves the link open (D7, R29)."""
         assert self.uploads is not None and self.store is not None
         grant = self.uploads.get(upload_id)
         if grant is None:
-            raise ValueError(f"unknown or expired upload_id {upload_id!r}")
+            raise UnknownUploadError(f"unknown or expired upload_id {upload_id!r}")
         if grant.snapshot is not None:
             ids = grant.snapshot
         else:
             if grant.requests:
-                raise ValueError(
+                raise UploadLinkBusyError(
                     f"{grant.requests} upload(s) are still arriving through this link; wait "
                     "for them with check_upload(upload_id, wait_s=60), then start again"
                 )
             if not grant.files:
-                raise ValueError(
+                raise UploadLinkOpenError(
                     "no file has been uploaded through this link yet; upload the pages first "
                     "(check_upload(upload_id, wait_s=60) waits for them)"
                 )
@@ -532,7 +547,9 @@ class OcrService:
         for doc_id in ids:
             stored = self.store.get(doc_id)
             if stored is None:
-                raise ValueError("the files of this upload are no longer stored; upload them again")
+                raise UnknownUploadError(
+                    "the files of this upload are no longer stored; upload them again"
+                )
             documents.append((stored, bool(self.store.metadata(stored).get("hidden"))))
         plan = plan_upload(documents)
         return grant, self._planned_input(plan, job_id)
@@ -542,16 +559,16 @@ class OcrService:
         assert self.store is not None
         stored = self.store.get(doc_id)
         if stored is None:
-            raise ValueError(f"no stored document with id {doc_id!r}; it may have expired")
+            raise UnknownUploadError(f"no stored document with id {doc_id!r}; it may have expired")
         kind = file_kind(stored.filename)
         metadata = self.store.metadata(stored)
         if metadata.get("hidden"):
-            raise ValueError(
+            raise InvalidArgumentsError(
                 f"document {doc_id!r} was uploaded as a hidden file, which a job skips; upload "
                 "it under a plain name"
             )
         if metadata.get("kind") != "upload" or kind not in (PDF, ZIP):
-            raise ValueError(
+            raise InvalidArgumentsError(
                 f"document {doc_id!r} ({stored.filename}) is not an uploaded PDF or zip; a job "
                 "reads an uploaded PDF or zip by its id, or an upload link's files by upload_id"
             )
@@ -577,7 +594,7 @@ class OcrService:
             count = len(plan.documents)
             name = "the uploaded pages"
         if count > self.config.max_pages:
-            raise ValueError(self._too_many_pages(name, count))
+            raise InvalidArgumentsError(self._too_many_pages(name, count))
         return JobInput(
             kind=plan.kind,
             path=pages_folder,
@@ -609,7 +626,7 @@ class OcrService:
         job = self.table.get(job_id)
         if job.state is not JobState.SUCCEEDED or (job.pages is None and job.blocks is None):
             detail = f": {job.error}" if job.error else ""
-            raise ValueError(f"job {job_id} has no result: it is {job.state}{detail}")
+            raise JobNotReadyError(f"job {job_id} has no result: it is {job.state}{detail}")
         return job
 
     def page_blocks(self, job_id: str) -> list[str]:
@@ -707,16 +724,18 @@ class OcrService:
         self.check_local_paths("output_path")
         path = Path(output_path).expanduser()
         if not path.is_absolute():
-            raise ValueError(f"output_path must be an absolute path, got {output_path}")
+            raise InvalidArgumentsError(f"output_path must be an absolute path, got {output_path}")
         if not path.parent.is_dir():
-            raise ValueError(f"the folder of output_path doesn't exist: {path.parent}")
+            raise InvalidArgumentsError(f"the folder of output_path doesn't exist: {path.parent}")
         if path.is_dir():
-            raise ValueError(f"output_path is a folder: {output_path}")
+            raise InvalidArgumentsError(f"output_path is a folder: {output_path}")
         text = self.whole_text(job_id)
         try:
             write_replacing(path, text)
         except OSError as exc:
-            raise ValueError(f"cannot write {output_path} ({type(exc).__name__})") from exc
+            raise InvalidArgumentsError(
+                f"cannot write {output_path} ({type(exc).__name__})"
+            ) from exc
         logger.info("job %s: result written to a local file (%d chars)", job_id, len(text))
         return path, len(text)
 

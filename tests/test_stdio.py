@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import queue
 import subprocess
 import sys
@@ -14,6 +13,7 @@ from typing import IO, Any
 import mcp_types
 import pytest
 
+from . import discovery
 from .fakes import make_pages
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,7 +23,9 @@ class StdioSession:
     """Speaks raw JSON-RPC to the server and keeps every line it writes to stdout."""
 
     def __init__(self, *args: str) -> None:
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("MCP_", "SCANSCRIBE_MCP_"))}
+        if "--tool-discovery" not in args:
+            args = (*args, "--tool-discovery", discovery.mode)
+        env = discovery.subprocess_env()
         self.process = subprocess.Popen(
             [sys.executable, "-m", "tests.stdio_launcher", *args],
             cwd=ROOT,
@@ -75,6 +77,19 @@ class StdioSession:
                 result: dict[str, Any] = message["result"]
                 return result
 
+    def initialize(self) -> None:
+        """The MCP initialize handshake, so callers don't each spell it out (and its protocol
+        version stays the latest, not a pinned literal)."""
+        self.request(
+            "initialize",
+            {
+                "protocolVersion": mcp_types.LATEST_PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": "stdio-test", "version": "0"},
+            },
+        )
+        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
     def call(self, tool: str, **arguments: Any) -> dict[str, Any]:
         result = self.request("tools/call", {"name": tool, "arguments": arguments})
         assert not result.get("isError"), result
@@ -88,6 +103,7 @@ class StdioSession:
         finally:
             if self.process.poll() is None:
                 self.process.kill()
+                self.process.wait(10)
         # Lines written at exit (the case D10 is about) must be read before anyone asserts.
         for reader in self._readers:
             reader.join(timeout=15)
@@ -106,15 +122,7 @@ def non_mcp_lines(lines: list[str]) -> list[str]:
 
 
 def run_one_job(session: StdioSession, folder: Path) -> str:
-    session.request(
-        "initialize",
-        {
-            "protocolVersion": mcp_types.LATEST_PROTOCOL_VERSION,
-            "capabilities": {},
-            "clientInfo": {"name": "stdio-test", "version": "0"},
-        },
-    )
-    session.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    session.initialize()
     started = session.call("start_ocr_job", input_path=str(folder))
     job_id: str = started["structuredContent"]["job_id"]
     for _ in range(20):
