@@ -1,7 +1,8 @@
 # scanscribe-mcp with the Granite Docling engine (Docling plan D3, R14, R15). An override of
 # docker-compose.yml: same service, port, volumes and token, another engine build.
 #
-#   docker compose -f docker-compose.yml -f docker-compose.docling.yml up -d --build
+#   scripts/stack.sh start docling --build
+#   (or: docker compose -f docker-compose.yml -f docker-compose.docling.yml up -d --build)
 #
 # Needs an NVIDIA GPU, a driver recent enough for PyTorch's CUDA 13 build, and the NVIDIA
 # container toolkit. Switching between this and the Paddle setup recreates the container, which

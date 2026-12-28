@@ -57,6 +57,10 @@ uv run .agents/sync_agents.py --check
 
 Before the first review round of a phase, run the checks once from a clean checkout with only the documented setup. Run reviewer subagents one at a time and save each report before starting the next; the token-budget rules are in [docs/reviews/README.md](docs/reviews/README.md).
 
+## Docker stack
+
+`scripts/stack.sh start|stop|restart|status|logs` runs the server in Docker; `start` and `restart` take `paddle` or `docling`, and `--build` after code changes. Starting the other engine replaces the container and forgets running jobs. See the README's Docker section.
+
 ## Agent tooling layout
 
 `.agents/` holds project-specific skills and agents only. Reusable planning and review skills and the reviewer agents come from Skill Central; do not copy them here. See [.agents/README.md](.agents/README.md).
