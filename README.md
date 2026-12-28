@@ -68,10 +68,22 @@ Needs Docker with Compose, an NVIDIA driver on the host, and the [NVIDIA Contain
 
 ```bash
 cp .env.example .env    # then set SCANSCRIBE_MCP_TOKEN: openssl rand -hex 32
-docker compose up -d --build
+scripts/stack.sh start paddle --build
 claude mcp add --transport http scanscribe http://localhost:8302/mcp \
   --header "Authorization: Bearer <the token from .env>"
 ```
+
+`scripts/stack.sh` wraps the Compose commands for both engines:
+
+| Command | What it does |
+| --- | --- |
+| `scripts/stack.sh start [paddle\|docling] [--build]` | Starts the server and waits up to 60 s for it to answer. Without an engine it takes the last one used, else Paddle |
+| `scripts/stack.sh stop` | Stops the container; the volumes and the container stay |
+| `scripts/stack.sh restart [paddle\|docling] [--build]` | Stops, then starts |
+| `scripts/stack.sh status` | Shows the container's state, its engine, whether it reaches the GPU, and whether the server answers. Exits with 1 when the server isn't up |
+| `scripts/stack.sh logs` | Follows the logs |
+
+`start` and `restart` use the image that exists and apply changes to `.env`. Pass `--build` after changing code or dependencies. The first build of an engine downloads several GB; later ones reuse the cached layers and packages.
 
 The server listens on port 8302. Compose refuses to start without `SCANSCRIBE_MCP_TOKEN`. `SCANSCRIBE_MCP_HOST_PORT` changes the host port, and upload links and download URLs follow it; set `SCANSCRIBE_MCP_PUBLIC_BASE_URL` when clients reach the host by another name or through a proxy. `SCANSCRIBE_MCP_MEM_LIMIT` sets the memory limit (default `16g`).
 
@@ -99,15 +111,20 @@ Two named volumes keep data across container restarts and rebuilds:
 `docker-compose.docling.yml` builds the same image with the `docling` extra instead of `gpu`, tags it `scanscribe-mcp:docling`, and sets `SCANSCRIBE_MCP_ENGINE=docling` (see [Docling](#docling)). Port, token, volumes and the other settings are the Paddle service's.
 
 ```bash
+scripts/stack.sh start docling --build
+```
+
+The commands below call Compose directly, with both files:
+
+```bash
 DOCLING="-f docker-compose.yml -f docker-compose.docling.yml"
-docker compose $DOCLING up -d --build
 ```
 
 - **Driver:** PyTorch's CUDA 13.2 libraries come inside the image, so the host needs NVIDIA driver 580 or later: CUDA 13.x runs on any R580+ driver through CUDA's minor version compatibility, and R595 is CUDA 13.2's own branch. `nvidia-smi` shows the driver version. Paddle's image needs only CUDA 12.6.
 - **Weights:** the model's weights (about 1.2 GB) are kept in `/cache/huggingface` on the `models` volume (`HF_HOME`), so only the first container downloads them. To fetch them before the first job: `docker compose $DOCLING run --rm scanscribe python -c "import scanscribe; scanscribe.load_document_engine(None)"`.
 - **Offline:** once the weights are cached, set `HF_HUB_OFFLINE=1` in `.env` and run `docker compose $DOCLING up -d`, which recreates the container with it (`docker compose restart` keeps the old settings); the container then never contacts Hugging Face, and a missing model fails the job with a message saying so.
 - **Removing the weights:** `docker compose $DOCLING run --rm scanscribe hf cache rm -y model/ibm-granite/granite-docling-v2-500m` (add `--dry-run` first to see what it would delete). Deleting the `models` volume removes them too, with Paddle's models.
-- **Switching engines:** both setups run the same `scanscribe` service, so switching recreates the container and forgets running jobs and upload links. Let jobs finish first. Stored documents stay.
+- **Switching engines:** `scripts/stack.sh start paddle` or `scripts/stack.sh start docling`. Both setups run the same `scanscribe` service, so switching recreates the container and forgets running jobs and upload links. Let jobs finish first. Stored documents stay.
 
 ## Tools
 

@@ -1,7 +1,7 @@
 # scanscribe-mcp over HTTP on an NVIDIA GPU (plan D9, R25, R28).
 #
 #   cp .env.example .env      # then set SCANSCRIBE_MCP_TOKEN (openssl rand -hex 32)
-#   docker compose up -d --build
+#   scripts/stack.sh start paddle --build      (or: docker compose up -d --build)
 #
 # Needs the NVIDIA container toolkit on the host. Values come from .env or the environment.
 

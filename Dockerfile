@@ -1,7 +1,7 @@
 # scanscribe-mcp over HTTP on an NVIDIA GPU (plan D9). Needs the NVIDIA container toolkit on the
 # host; the cu126 PaddlePaddle wheels bring their own CUDA libraries, the host brings the driver.
 #
-#   docker compose up -d --build        (see docker-compose.yml and the README)
+#   scripts/stack.sh start --build        (see docker-compose.yml and the README)
 #
 # EXTRA picks the engine build: `gpu` (Paddle, the default) or `docling` (Granite Docling with
 # PyTorch, which brings its own CUDA 13 libraries). docker-compose.docling.yml sets it.
